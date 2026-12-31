@@ -52,7 +52,7 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 The package is not on npm. Install it from the [newest release](https://github.com/LalithaDornipati/blood-ai-ui/releases/latest):
 
 ```bash
-npm install https://github.com/LalithaDornipati/blood-ai-ui/releases/download/v0.1.0/blood-ai-ui-0.1.0.tgz
+npm install https://github.com/LalithaDornipati/blood-ai-ui/releases/download/v0.2.0/blood-ai-ui-0.2.0.tgz
 ```
 
 [SECURITY.md](SECURITY.md) shows how to check that GitHub built this file from the code here.
@@ -80,8 +80,6 @@ function Chat() {
 ```
 
 `/api/chat` is yours. It asks the AI and passes its stream on unchanged. Your key stays on your server. `demo/ask.ts` and `demo/live.tsx` show both sides, with tools.
-
-`Assistant`, `useChat`, `readAnswer`, the charts and `smart` are newer than release 0.1.0. Until the next release, they are only in the code here.
 
 You need React 19. In Next.js, import the components in a file that starts with `'use client'`.
 

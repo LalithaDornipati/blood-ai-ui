@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
 ### Added
 
 - `Assistant`, `useChat` and `readAnswer` read the streams of Claude, OpenAI, Ollama and the Vercel AI SDK, and
@@ -30,5 +32,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A text engine written in Blood that reads only what is new, colours code and compares changes.
 - A scripted demo, a page to talk to a real AI, and timings against other libraries.
 
-[Unreleased]: https://github.com/LalithaDornipati/blood-ai-ui/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/LalithaDornipati/blood-ai-ui/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/LalithaDornipati/blood-ai-ui/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/LalithaDornipati/blood-ai-ui/releases/tag/v0.1.0
