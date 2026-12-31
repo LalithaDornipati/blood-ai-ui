@@ -29,5 +29,5 @@ What your own component does with the data it gets is up to you. Check it as you
 they fail if the result differs by a single byte. Each release is built by GitHub and carries a signed proof:
 
 ```bash
-gh attestation verify blood-ai-ui-0.1.0.tgz --repo LalithaDornipati/blood-ai-ui
+gh attestation verify blood-ai-ui-0.1.1.tgz --repo LalithaDornipati/blood-ai-ui
 ```
