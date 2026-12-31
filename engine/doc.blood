@@ -71,6 +71,7 @@ pub fn Doc.push(mut d: Doc, more: [u8], done: bool) {
     d.sink.live = !done
     d.sink.lost = false
     let keep = if d.jsx { jsx(d.text, d.base, mut d.sink); d.sink.keep } else { d.markdown(done) }
+    d.sink.choose(d.text, keep)
     let units = Units { at: d.base, unit: d.base_unit }
     for k in 0..d.sink.ops.len() {
         let op = d.sink.ops[k]

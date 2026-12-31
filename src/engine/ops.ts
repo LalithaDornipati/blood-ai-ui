@@ -5,6 +5,7 @@ export const OP = {
   close: 0, text: 1, block: 2, paragraph: 3, heading: 4, codeBlock: 5, bullets: 6, numbers: 7, item: 8,
   quote: 9, table: 10, row: 11, cell: 12, rule: 13, strong: 14, emphasis: 15, struck: 16, code: 17,
   link: 18, cite: 19, break: 20, component: 21, prop: 22, quoted: 23, entity: 24,
+  view: 25, moment: 26, number: 27,
 } as const
 
 export type Align = 'left' | 'center' | 'right' | undefined
@@ -28,10 +29,21 @@ export type Node =
   /** One of the page's own components. The props come from the AI and hold only plain data. */
   | { type: 'component'; name: string; props: Record<string, Data>; children: Node[] }
 
+/** The numbers of one column. `comma` says that a comma stands in front of the decimals. */
+export interface Series { column: number; comma: boolean; values: number[] }
+
+/** Another way to show a block. The engine chooses it with fixed rules, see `engine/views.blood`. */
+export type View =
+  /** A table with numbers. `labels` is the column with the names, and `moments` says when each row was. */
+  | { type: 'chart'; labels: number; rows: number; moments: number[] | undefined; series: Series[] }
+  /** Instructions, a list with boxes, or a patch. */
+  | { type: 'steps' | 'tasks' | 'changes' }
+
 /** One top-level block. A settled block never changes again, so it needs no new render. */
-export interface Block { settled: boolean; node: Node }
+export interface Block { settled: boolean; node: Node; view?: View }
 
 const ALIGN = [undefined, 'left', 'center', 'right'] as const
+const VIEW = [undefined, 'chart', 'steps', 'tasks', 'changes'] as const
 const TASK = ['none', 'open', 'done'] as const
 
 /** Builds the blocks from the flat list of ops, four numbers each. Positions point into `text`. */
@@ -97,14 +109,34 @@ export function toBlocks(ops: ArrayLike<number>, text: string): Block[] {
     }
     return nodes
   }
+  const view = (): View | undefined => {
+    if (ops[at] !== OP.view) return undefined
+    const value = ops[at + 1]!, type = VIEW[value & 7]!
+    at += 4
+    if (type !== 'chart') return { type }
+    const moments: number[] = [], series: Series[] = []
+    for (; ops[at] === OP.moment; at += 4) moments.push(ops[at + 1]!)
+    for (; ops[at] === OP.number; at += 4) {
+      const about = ops[at + 1]!, column = about >>> 2, comma = (about & 2) > 0
+      const digits = text.slice(ops[at + 2], ops[at + 3])
+      const size = Number(comma ? digits.replace(/[^\d,]/g, '').replace(',', '.') : digits.replace(/[^\d.]/g, ''))
+      if (series.at(-1)?.column !== column) series.push({ column, comma, values: [] })
+      series.at(-1)!.values.push(about & 1 ? -size : size)
+    }
+    return { type, labels: value >>> 4 & 15, rows: value >>> 8, moments: value & 8 ? moments : undefined, series }
+  }
   const blocks: Block[] = []
   while (at < ops.length) {
     const settled = ops[at + 1] === 1
     at += 4
-    const node = inside()[0]
-    if (node) blocks.push({ settled, node })
+    const other = view(), node = inside()[0]
+    if (node) blocks.push(other ? { settled, node, view: other } : { settled, node })
   }
   return blocks
 }
+
+/** The words of some nodes, without the numbers of sources. */
+export const wordsOf = (nodes: Node[]): string =>
+  nodes.map(n => ('text' in n ? (n.type === 'cite' ? '' : n.text) : 'children' in n ? wordsOf(n.children) : ' ')).join('').trim()
 
 const plainText = (nodes: Node[]): string => nodes.map(n => (n.type === 'text' ? n.text : '')).join('')
