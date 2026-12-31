@@ -77,11 +77,12 @@
 .ai-actions {
   & .ai-actions-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-inline-start: -0.4rem; }
   & .ai-reasons { position: relative; display: grid; gap: 0.7rem; max-width: 34rem; margin-block-start: 0.5rem; padding: 0.8rem 1rem 1rem; border-radius: 0.8rem; background: var(--ai-shade); }
+  & .ai-reasons > * { min-width: 0; }
   & .ai-reasons p { margin: 0; font-weight: 600; }
   & .ai-close { position: absolute; inset-block-start: 0.5rem; inset-inline-end: 0.5rem; }
-  & .ai-other { display: flex; gap: 0.6rem; }
+  & .ai-other { display: flex; flex-wrap: wrap; gap: 0.6rem; }
   & input {
-    flex: 1; min-width: 0; min-height: 2.5rem; padding: 0.35rem 0.8rem; font: inherit; font-size: max(1rem, 16px); color: inherit;
+    flex: 1 1 7rem; min-width: 0; min-height: 2.5rem; padding: 0.35rem 0.8rem; font: inherit; font-size: max(1rem, 16px); color: inherit;
     background: var(--ai-paper); border: 1px solid var(--ai-edge); border-radius: 0.6rem;
     &::placeholder { color: var(--ai-soft); opacity: 1; }
     &:focus-visible { outline: 2px solid var(--ai-accent-ink); outline-offset: -1px; }
@@ -168,8 +169,12 @@
 
 /* Thinking and tools: quiet rows without a box */
 .ai-row {
-  & :is(summary, .ai-row-line), &:is(div):not(.ai-tool) { display: flex; align-items: center; gap: 0.55rem; min-height: 2rem; color: var(--ai-soft); }
+  /* `:where` keeps this weaker than the height for fingers at the end of this file. */
+  & :where(summary, .ai-row-line), &:is(div):not(.ai-tool) { display: flex; align-items: center; gap: 0.55rem; min-height: 2rem; color: var(--ai-soft); }
   & summary { width: fit-content; max-width: 100%; padding-inline-end: 0.35rem; border-radius: 0.4rem; cursor: pointer; list-style: none; }
+  /* Next to the title if there is room for all of it, otherwise below. */
+  & .ai-row-text { display: flex; flex-wrap: wrap; column-gap: 0.55rem; min-width: 0; }
+  & .ai-row-text > :first-child { color: var(--ai-ink); }
   & summary::-webkit-details-marker { display: none; }
   & summary:hover { color: var(--ai-ink); }
   & summary > .ai-icon:last-child { width: 1em; height: 1em; transition: rotate 0.15s; }
@@ -178,14 +183,11 @@
   & .ai-row-body > * { min-width: 0; margin: 0; }
 }
 .ai-tool {
-  & :is(summary, .ai-row-line) > span:nth-of-type(1):not(.ai-working), & .ai-working + span { color: var(--ai-ink); }
-  & .ai-result { overflow-wrap: normal; }
   &.ai-done > * .ai-icon:first-child { color: var(--ai-green); }
   &.ai-failed { & > * .ai-icon:first-child, & .ai-result { color: var(--ai-red); } }
   & .ai-tool-error { display: grid; gap: 0.6rem; justify-items: start; margin: 0 0 0.5rem 1.8rem; & p { margin: 0; } }
 }
 .ai-group {
-  & > summary > span[role="status"] { color: var(--ai-ink); }
   & > summary > .ai-icon:first-child { color: var(--ai-green); }
   &.ai-stuck > summary > .ai-icon:first-child, & .ai-count-failed { color: var(--ai-red); }
   & > .ai-row-body { gap: 0; }
@@ -193,7 +195,7 @@
 
 /* Plan and queue */
 .ai-plan {
-  & summary { display: flex; align-items: center; gap: 0.55rem; min-height: 2.5rem; border-radius: 0.4rem; cursor: pointer; list-style: none; }
+  & summary { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.55rem; min-height: 2.5rem; border-radius: 0.4rem; cursor: pointer; list-style: none; }
   & summary::-webkit-details-marker { display: none; }
   & summary > .ai-icon { width: 1em; height: 1em; color: var(--ai-soft); transition: rotate 0.15s; }
   & [open] > summary > .ai-icon { rotate: 90deg; }
@@ -216,8 +218,8 @@
 .ai-queue {
   & p { margin: 0; }
   & ul { margin: 0.2rem 0 0; padding: 0; list-style: none; }
-  & li { display: flex; align-items: center; gap: 0.4rem; border-block-start: 1px solid var(--ai-line); }
-  & .ai-queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; border-block-start: 1px solid var(--ai-line); }
+  & .ai-queue-text { flex: 1 1 6rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   & .ai-quiet { flex: none; }
 }
 .ai-working {
@@ -237,9 +239,9 @@
   & > * { margin: 0; min-width: 0; }
   & .ai-approval-title { font-size: 1.1em; font-weight: 650; line-height: 1.35; }
   & dl { display: grid; gap: 0.2rem; }
-  & dl > div { display: grid; grid-template-columns: minmax(6rem, auto) 1fr; gap: 1rem; justify-content: start; }
-  & dt { color: var(--ai-soft); }
-  & dd { margin: 0; }
+  & dl > div { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+  & dt { min-width: min(6rem, 100%); color: var(--ai-soft); }
+  & dd { flex: 1 1 6rem; min-width: 0; margin: 0; }
   & .ai-outcome { display: flex; align-items: center; gap: 0.5rem; color: var(--ai-soft); border-radius: 0.3rem; }
   &.ai-decided { border-color: var(--ai-line); border-width: 1px; }
 }
@@ -257,7 +259,7 @@
 /* Code */
 .ai-code {
   margin: 0; border: 1px solid var(--ai-line); border-radius: 0.7rem; background: var(--ai-shade); overflow: hidden;
-  & figcaption { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.5rem; padding: 0.2rem 0.5rem 0.2rem 1rem; font-size: 0.875rem; color: var(--ai-soft); }
+  & figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 1rem; min-height: 2.5rem; padding: 0.2rem 0.5rem 0.2rem 1rem; font-size: 0.875rem; color: var(--ai-soft); }
   & .ai-code-name { font-weight: 550; color: var(--ai-ink); }
   & pre { margin: 0; padding: 0.2rem 0 0.8rem; overflow-x: auto; font-family: var(--ai-mono); font-size: 0.85rem; line-height: 1.65; tab-size: 2; overflow-wrap: normal; }
   & pre:focus-visible { outline-offset: -3px; }

@@ -35,6 +35,30 @@ it('keeps following when buttons disappear and a row appears at the same time', 
   expect(box.scrollTop).toBe(1100)
 })
 
+it('keeps following when something disappears and something just as high takes its place', async () => {
+  const { box, scroll } = open()
+  const buttons = box.firstElementChild!.appendChild(document.createElement('p'))
+  await act(async () => buttons.remove())
+  scroll(700)
+  expect(box.dataset.following).toBe('true')
+  expect(box.scrollTop).toBe(1000)
+  scroll(700)
+  expect(box.dataset.following).toBe('false')
+})
+
+it('takes the space key for scrolling, but not on a button', () => {
+  const { box, scroll } = open()
+  const button = box.firstElementChild!.appendChild(document.createElement('button'))
+  fireEvent.keyDown(button, { key: ' ' })
+  height = 1030
+  scroll(780)
+  expect(box.dataset.following).toBe('true')
+  fireEvent.keyDown(box, { key: ' ' })
+  height = 1060
+  scroll(760)
+  expect(box.dataset.following).toBe('false')
+})
+
 it('stops when someone scrolls up, even while text arrives, and starts again at the end', () => {
   const { box, scroll, resize } = open()
   fireEvent.wheel(box, { deltaY: -100 })

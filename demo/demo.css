@@ -23,7 +23,7 @@ header h1 { margin: 0; font-size: 1em; font-weight: 700; }
 }
 .scheme select { padding: 0.3rem 0.5rem; border: 1px solid var(--ai-edge); border-radius: 0.5rem; background: var(--ai-paper); font-size: 0.95rem; }
 
-main { display: grid; grid-template-rows: 1fr auto; min-height: 0; }
+main { display: grid; grid-template: 1fr auto / minmax(0, 1fr); min-height: 0; }
 .scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
 .talk, .write { width: min(46rem, 100% - 2rem); margin-inline: auto; }
 .talk { position: relative; display: grid; align-content: start; gap: 1rem; padding-block: 1.5rem 2.5rem; min-height: 100%; }

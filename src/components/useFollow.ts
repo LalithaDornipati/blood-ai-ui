@@ -6,6 +6,8 @@ const NEAR = 32
 const GAP = 16
 const TOUCHES = ['wheel', 'touchmove', 'keydown']
 const KEYS = ['ArrowUp', 'PageUp', 'Home', 'ArrowDown', 'PageDown', 'End', ' ']
+/** Here the space key presses or types something, and nothing scrolls. */
+const SPACE_IS_THEIRS = 'button, summary, input, textarea, select'
 
 export interface FollowOptions {
   /**
@@ -42,7 +44,7 @@ export function useFollow({ show = 'end' }: FollowOptions = {}): {
   useEffect(() => {
     const scroller = box.current, inside = content.current
     if (!scroller || !inside) return
-    let last = scroller.scrollTop, height = scroller.scrollHeight, view = scroller.clientHeight, touched = -Infinity
+    let last = scroller.scrollTop, height = scroller.scrollHeight, view = scroller.clientHeight, touched = -Infinity, removed = -Infinity
     const questions = inside.getElementsByClassName('ai-user')
     let question = questions[questions.length - 1]
     /** The question is held at the top, and nobody has scrolled since. */
@@ -50,9 +52,13 @@ export function useFollow({ show = 'end' }: FollowOptions = {}): {
 
     const atEnd = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR
     const tell = () => setFollowing(wanted.current || (held && atEnd()))
-    const recent = () => performance.now() - touched < 500
+    const recent = (time = touched) => performance.now() - time < 500
     const touch = (event: Event) => {
-      if (!(event instanceof KeyboardEvent) || KEYS.includes(event.key)) touched = performance.now()
+      if (event instanceof KeyboardEvent) {
+        if (!KEYS.includes(event.key)) return
+        if (event.key === ' ' && (event.target as Element).closest(SPACE_IS_THEIRS)) return
+      }
+      touched = performance.now()
     }
 
     /** Makes room below the question, so that it can stand at the top while the answer is short. */
@@ -66,12 +72,15 @@ export function useFollow({ show = 'end' }: FollowOptions = {}): {
     }
 
     const scrolled = () => {
-      const up = scroller.scrollTop < last
+      const up = scroller.scrollTop < last, shorter = recent(removed)
+      removed = -Infinity
       if (held && recent()) still = false
       // A question at the top is also "at the end" while its answer is short. Only scrolling down there means "follow".
       if (atEnd() && (!held || (recent() && !up))) wanted.current = true
       // The box also moves up when something in it gets shorter. Only a person counts.
-      else if (up && (scroller.scrollHeight === height || recent())) wanted.current = false
+      else if (up && (recent() || (scroller.scrollHeight === height && !shorter))) wanted.current = false
+      // Something just as high took the place of what is gone. The size is the same, so `resized` will not go to the end.
+      else if (up && shorter && wanted.current) scroller.scrollTop = scroller.scrollHeight
       last = scroller.scrollTop
       height = scroller.scrollHeight
       tell()
@@ -83,7 +92,8 @@ export function useFollow({ show = 'end' }: FollowOptions = {}): {
       tell()
     })
     // A new question may fit into the free room, so its arrival can't be seen from the size.
-    const added = new MutationObserver(() => {
+    const changed = new MutationObserver(changes => {
+      if (changes.some(change => change.removedNodes.length > 0)) removed = performance.now()
       const newest = questions[questions.length - 1]
       if (newest === question) return
       question = newest
@@ -96,12 +106,12 @@ export function useFollow({ show = 'end' }: FollowOptions = {}): {
     })
     resized.observe(inside)
     resized.observe(scroller)
-    added.observe(inside, { childList: true, subtree: true })
+    changed.observe(inside, { childList: true, subtree: true })
     scroller.addEventListener('scroll', scrolled, { passive: true })
     for (const name of TOUCHES) scroller.addEventListener(name, touch, { passive: true })
     return () => {
       resized.disconnect()
-      added.disconnect()
+      changed.disconnect()
       inside.style.minHeight = ''
       scroller.removeEventListener('scroll', scrolled)
       for (const name of TOUCHES) scroller.removeEventListener(name, touch)
