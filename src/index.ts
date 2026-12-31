@@ -1,5 +1,5 @@
 export { PromptBox, type Message, type PromptBoxProps } from './components/PromptBox.tsx'
-export { Markdown, StreamingAnswer, type Components, type MarkdownProps, type StreamingAnswerProps } from './components/StreamingAnswer.tsx'
+export { Markdown, StreamingAnswer, type Components, type Formula, type MarkdownProps, type StreamingAnswerProps } from './components/StreamingAnswer.tsx'
 export {
   ErrorNotice, Thinking, ToolCall, ToolGroup, type ErrorNoticeProps, type ThinkingProps, type ToolCallProps, type ToolGroupProps,
 } from './components/Activity.tsx'

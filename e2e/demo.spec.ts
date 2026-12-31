@@ -56,6 +56,23 @@ for (const colorScheme of ['light', 'dark'] as const) {
   })
 }
 
+test('a list is close together, and an answer has no gap above its first heading', async ({ page }) => {
+  await page.goto('/')
+  const gaps = await page.evaluate(() => {
+    const answer = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'ai-answer' }))
+    // The markup that StreamingAnswer writes. The last child is the hidden one for screen readers.
+    answer.innerHTML = '<h2 class="ai-h1">A</h2><p>B</p><ul><li><p>C</p></li><li><p>D</p></li></ul><p>E</p><div></div>'
+    const [heading, , list, last] = [...answer.children] as HTMLElement[], [one, two] = [...list!.children]
+    const text = (e: Element) => e.firstElementChild!.getBoundingClientRect(), size = parseFloat(getComputedStyle(answer).fontSize)
+    return {
+      top: getComputedStyle(heading!).marginTop, end: getComputedStyle(last!).marginBottom,
+      items: (text(two!).top - text(one!).bottom) / size,
+    }
+  })
+  expect(gaps).toMatchObject({ top: '0px', end: '0px' })
+  expect(gaps.items).toBeLessThan(0.6)
+})
+
 test('still fits when it is as narrow as at 400 % zoom', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/')
