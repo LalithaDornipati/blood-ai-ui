@@ -1,0 +1,185 @@
+# blood-ai-ui
+
+[![Test](https://github.com/LalithaDornipati/blood-ai-ui/actions/workflows/test.yml/badge.svg)](https://github.com/LalithaDornipati/blood-ai-ui/actions/workflows/test.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-0f6b75)](LICENSE)
+
+React components for AI apps. Most AI models write Markdown. This library turns it into JSX elements while it arrives, together with your own components. The reading is done by an engine written in [Blood](https://github.com/anomalyco/blood) that runs as WebAssembly.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.png">
+  <img src="docs/demo-light.png" alt="A chat in which the AI has listed two changes with its sources and asks for permission to change a file. The changed lines are marked." width="820">
+</picture>
+
+| Component | What it is for |
+|:--|:--|
+| `StreamingAnswer`, `Markdown` | Markdown or JSX that looks right at every moment, not only at the end. |
+| `PromptBox` | Write a message, add files, stop the answer. The text comes back if sending fails. |
+| `UserMessage` | What the person wrote. It can be changed and asked again. |
+| `MessageActions` | Copy, new answer, good or bad, and earlier versions of an answer. |
+| `Thinking` | One quiet line while the AI thinks. It opens for details. |
+| `ToolCall`, `ToolGroup` | The steps the AI takes, with their time. Errors are visible without a click and can be tried again. |
+| `Plan` | What the AI wants to do and where it is. |
+| `Queue` | Messages that wait until the AI has finished. |
+| `Approval` | Asks before something happens that matters. Can offer “Always allow”. |
+| `Sources` | The numbered list under an answer. `[1]` in the text opens the source. |
+| `CodeBlock`, `CodeChanges` | Code with colours and a copy button, and changes line by line. |
+| `ErrorNotice` | What went wrong and what to do next, with a countdown if needed. |
+
+`useFollow` keeps the newest text in view, or with `show: 'question'` the newest question at the top.
+
+## See it
+
+```bash
+git clone https://github.com/LalithaDornipati/blood-ai-ui.git
+```
+
+```bash
+cd blood-ai-ui && npm install && npm run dev
+```
+
+The chat in the demo is scripted. It needs no API key and sends nothing.
+
+**Talk to a real AI** at `/live.html` on the same address. Pick Claude, or a model that runs on your computer with [Ollama](https://ollama.com) (`molmo3`, set in `demo/ask.ts`). The page works only in `npm run dev` and only from your own computer. Claude needs a sign-in once, and every question costs a little:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+## Use it
+
+The package is not on npm. Install it from the [newest release](https://github.com/LalithaDornipati/blood-ai-ui/releases/latest):
+
+```bash
+npm install https://github.com/LalithaDornipati/blood-ai-ui/releases/download/v0.1.0/blood-ai-ui-0.1.0.tgz
+```
+
+[SECURITY.md](SECURITY.md) shows how to check that GitHub built this file from the code here.
+
+```tsx
+import { useState } from 'react'
+import { PromptBox, StreamingAnswer, type Message } from 'blood-ai-ui'
+import 'blood-ai-ui/styles.css'
+
+function Chat() {
+  const [answer, setAnswer] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function send({ text }: Message) {
+    setBusy(true)
+    try {
+      setAnswer('')
+      for await (const piece of askYourModel(text)) setAnswer(now => now + piece)
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <>
+      <StreamingAnswer text={answer} streaming={busy} />
+      <PromptBox busy={busy} onSend={send} />
+    </>
+  )
+}
+```
+
+`askYourModel` is yours: the components do not talk to any AI service. `demo/main.tsx` shows everything together.
+
+You need React 19. In Next.js, import the components in a file that starts with `'use client'`.
+
+## Your own components in an answer
+
+Tell the AI in its instructions which components it can use, for example: *For numbers, write `<Chart title="…" data={[…]} />` on a line of its own.* Then pass them in:
+
+```tsx
+<StreamingAnswer text={answer} streaming={busy} components={{ Chart }} />
+```
+
+The rest of the answer stays Markdown, also between `<Card>` and `</Card>`. A tag shows up when it is complete. If an AI passes props that your component can't handle, only that component is replaced by a short note.
+
+If your AI writes the whole answer in JSX, such as `<p>Hello <strong>you</strong></p>`, add `format="jsx"`. Some AIs answer in Markdown anyway. An answer without any tag is then read as Markdown.
+
+**Nothing in an answer is ever run.** Props can hold only plain data: texts, numbers, lists and objects. Functions, `onClick`, `ref` and `dangerouslySetInnerHTML` are left out. The values still come from an AI, so check them as you would check a form. This matters most for addresses and for anything your component does by itself.
+
+## Put it into an assistant you already have
+
+| You use | Change |
+|:--|:--|
+| `react-markdown` or Streamdown | Import `Markdown` from `blood-ai-ui`. `children` and `components` stay the same. |
+| assistant-ui | Pass it as `Text` to `MessagePrimitive.Parts`, see below. |
+| Vercel AI SDK | Draw `part.text` with it, for each part with `type === 'text'`. |
+
+```tsx
+<MessagePrimitive.Parts components={{
+  Text: ({ text, status }) => <StreamingAnswer text={text} streaming={status.type === 'running'} />,
+}} />
+```
+
+Plugins for `react-markdown` do not work here, for example for formulas. `components` get the usual props, but no `node`. Code gets this library's `CodeBlock`, unless you pass your own `pre` or `code`. Import `styles.css` too, and add `streaming` so that half-finished formatting looks right.
+
+These examples are checked against the types of assistant-ui 0.16.1, AI SDK 7.1.23 and react-markdown 10.1.0, not in a running app.
+
+## Make it yours
+
+Set one colour. The library makes it darker or lighter where the text needs it, in light and dark mode:
+
+```css
+:root { --ai-accent: #8c1d2b; color-scheme: light dark; }
+```
+
+Fonts and text size come from your page. Import `styles.css` before your own styles, so that yours win. All class names start with `ai-`.
+
+## Good to know
+
+- **Page rules (CSP).** The engine needs `'wasm-unsafe-eval'` in `script-src`. Without it, everything still works, but answers and code show as plain text.
+- **Safety.** HTML in an answer is shown as text. Pictures become links, so an answer can't load anything by itself. Only `https`, `http` and `mailto` links can be opened.
+- **Accessibility.** The aim is WCAG 2.2 AA. [ACCESSIBILITY.md](ACCESSIBILITY.md) says what is checked and what is not.
+- **Size.** 171 KB compressed. Most of it is the engine.
+- **Not in here.** Formulas, footnotes, links with their address at the end of the text (`[text][1]`), `www.` addresses without `https://`, headings underlined with `===`, and code marked only by four spaces. They stay readable as text. Also labels in other languages. The words on buttons can be changed only where there is a prop for it.
+- **Blood is not finished.** Version 0.0.28 is an early version. The built engine is in this folder, so you need Blood only to change it.
+
+## How fast is it?
+
+Time to read and draw a whole answer that arrives in pieces of 16 letters:
+
+| Answer | blood-ai-ui | Streamdown | `react-markdown` |
+|--:|--:|--:|--:|
+| 2 KB | 5.5 ms | 62 ms | 180 ms |
+| 6 KB | 18 ms | 200 ms | 1,500 ms |
+| 12 KB | 51 ms | 470 ms | 6,000 ms |
+
+Median of 3 or more runs on an Apple M3 with Node 26.8.2 and React in production mode. The page is jsdom, so painting on a screen is not included. Code colours are off everywhere. Run it yourself after `npm run build` with `npm run bench:render`.
+
+**The gain comes from reading only what is new, not from the language.** `react-markdown` reads the whole answer again for every piece. The same parser in TypeScript is about as fast as the one in Blood. Reading alone, in pieces of 4 letters:
+
+| Answer | Blood | Same parser in TypeScript | `marked`, whole text each time |
+|--:|--:|--:|--:|
+| 2 KB | 1.3 ms | 1.5 ms | 34 ms |
+| 8 KB | 6.0 ms | 6.0 ms | 510 ms |
+| 20 KB | 20 ms | 16 ms | 3,200 ms |
+
+Run it yourself with `npm run bench`.
+
+## Tested with real answers
+
+`test/answers/` holds answers from Claude Opus 5.6 and Molmo 3, in the pieces in which they came. The tests play them again and check two things: a streamed answer ends up the same as one that comes at once, and everyday Markdown gets the structure that `react-markdown` gives it. To record new ones, run `node bench/record.ts`. It asks both AIs and costs a few cents.
+
+## Change it
+
+```bash
+npm run check
+```
+
+```bash
+npm test
+```
+
+One test feeds 3,000 random Markdown texts to the engine and to the TypeScript parser in `bench/`, and compares them after every piece. Another cuts 4,000 random texts with JSX into pieces and checks that the result is always the same.
+
+`npm run test:browser` plays the demo in a real browser and checks it with axe.
+
+After a change in `engine/`, run `npm run engine`. It needs Docker and the file `engine/Dockerfile` is made for computers with an ARM chip, such as newer Macs. Blood runs in a container without internet access.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rest. What changed is in [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+MIT. The engine contains code from Blood (`BLOOD-LICENSE.txt`). The demo uses the font Hanken Grotesk (`demo/public/OFL.txt`).

@@ -1,0 +1,56 @@
+/// The functions TypeScript calls. See `src/engine/engine.ts`.
+namespace engine
+
+/// `format` is 1 for JSX and 0 for Markdown. `names` are the components that Markdown may hold.
+@export("doc_open")
+pub fn doc_open(format: u32, names: [u8]) -> u64 {
+    match std.hot.try_box_new<Doc>(Doc.new(format == 1, names)) {
+        .Ok(handle) => handle
+        .Err(_) => 0
+    }
+}
+
+@export("doc_close")
+pub fn doc_close(handle: u64) { let _ = std.hot.try_box_drop<Doc>(handle) }
+
+/// Adds text and returns the number of ops that `doc_read` will write.
+@export("doc_push")
+pub fn doc_push(handle: u64, more: [u8], done: u32) -> u32 {
+    let d = std.hot.box_take<Doc>(handle)
+    d.push(more, done != 0)
+    let n = d.sink.ops.len().to_u32()
+    std.hot.box_put<Doc>(handle, move d)
+    n
+}
+
+/// Writes four numbers for each op: kind, value, start, end.
+@export("doc_read")
+pub fn doc_read(handle: u64, mut out: [u32]) {
+    let d = std.hot.box_take<Doc>(handle)
+    let i: u64 = 0
+    for op in d.sink.ops {
+        out[i] = op.kind
+        out[i + 1] = op.value
+        out[i + 2] = op.start
+        out[i + 3] = op.end
+        i += 4
+    }
+    std.hot.box_put<Doc>(handle, move d)
+}
+
+/// Copies `from` to `out` as far as it fits and returns the length it needs.
+fn give(from: Vec<u32>, mut out: [u32]) -> u32 {
+    for i in 0..std.num.min(from.len(), out.len()) { out[i] = from[i] }
+    from.len().to_u32()
+}
+
+@export("code_tokens")
+pub fn code_tokens(code: [u8], language: [u8], mut out: [u32]) -> u32 {
+    let found = try { tokens(code, std.text.from_utf8_slice(language)?)? } catch { std.Malformed { .. } => return 0 }
+    give(found, mut out)
+}
+
+@export("code_changes")
+pub fn code_changes(before: [u8], after: [u8], mut out: [u32]) -> u32 {
+    give(changes(before, after), mut out)
+}

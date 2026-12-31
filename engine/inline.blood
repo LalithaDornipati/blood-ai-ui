@@ -1,0 +1,406 @@
+/// Formatting inside a line: bold, italics, code, links and source numbers.
+namespace engine
+
+/// Formatting nested deeper than this is shown as plain text.
+const DEEPEST: u64 = 16
+/// Longest link text and longest address, in bytes. They keep hostile input fast.
+const LONGEST_LABEL: u64 = 1000
+const LONGEST_URL: u64 = 2000
+
+/// Where a paragraph sits. `quotes` is the number of `>` in front of each of its lines.
+@derive(Copy)
+pub struct Place { quotes: u64, cell: bool, depth: u64 }
+
+/// The position after the indentation and quote marks at the start of a line.
+fn skip_margin(t: [u8], from: u64, to: u64, quotes: u64) -> u64 {
+    let i = from
+    let left = quotes
+    while i < to {
+        if t[i] == ' ' || t[i] == '\t' { i += 1 }
+        else if t[i] == '>' && left > 0 { i += 1; left -= 1 }
+        else { break }
+    }
+    i
+}
+
+/// The closing run of exactly `n` backticks, or `to`.
+fn close_code(t: [u8], from: u64, to: u64, n: u64) -> u64 {
+    let i = from
+    while i < to {
+        i = std.bytes.find_byte(t, i, to, '`')
+        if i >= to { break }
+        let m = run_of(t, i, to, '`')
+        if m == n { return i }
+        i += m
+    }
+    to
+}
+
+/// The run of `want` markers `c` that ends what a run at `from - want` began, or `to`.
+fn close_mark(t: [u8], from: u64, to: u64, c: u8, want: u64) -> u64 {
+    let i = from
+    while i < to {
+        let b = t[i]
+        if b == '\\' { i += 2; continue }
+        if b == '`' {
+            let n = run_of(t, i, to, '`')
+            let end = close_code(t, i + n, to, n)
+            i = if end < to { end + n } else { i + n }
+            continue
+        }
+        if b != c { i += 1; continue }
+        let n = run_of(t, i, to, c)
+        let after = i + n
+        let closes = i > from && !is_blank(t[i - 1]) && (c != '_' || after >= to || !is_word(t[after]))
+        if closes && n == want { return i }
+        // `***` can end bold and italics at once. The outer one is the last.
+        if closes && n == 3 && want < 3 { return after - want }
+        i = after
+    }
+    to
+}
+
+/// The `]` that belongs to the `[` just before `from`, or `to`.
+fn close_label(t: [u8], from: u64, to: u64) -> u64 {
+    let stop = std.num.min(to, from + LONGEST_LABEL)
+    let open: u64 = 1
+    let i = from
+    while i < stop {
+        let c = t[i]
+        if c == '\\' { i += 2; continue }
+        if c == '[' { open += 1 }
+        if c == ']' {
+            open -= 1
+            if open == 0 { return i }
+        }
+        i += 1
+    }
+    to
+}
+
+/// The address in `(address "title")`. `after` is the position behind the closing parenthesis.
+@derive(Copy)
+struct Address { start: u64, end: u64, after: u64 }
+
+/// Reads an address. `from` is just behind the opening parenthesis.
+fn read_address(t: [u8], from: u64, to: u64) -> Option<Address> {
+    let stop = std.num.min(to, from + LONGEST_URL)
+    let i = from
+    while i < stop && t[i] == ' ' { i += 1 }
+    let angle = i < stop && t[i] == '<'
+    if angle { i += 1 }
+    let start = i
+    let open: u64 = 0
+    while i < stop {
+        let c = t[i]
+        if angle {
+            if c == '>' || c == '\n' { break }
+        } else {
+            if is_blank(c) { break }
+            if c == '(' { open += 1 }
+            if c == ')' {
+                if open == 0 { break }
+                open -= 1
+            }
+        }
+        i += 1
+    }
+    let end = i
+    if angle {
+        if i >= stop || t[i] != '>' { return .None }
+        i += 1
+    }
+    while i < stop && t[i] == ' ' { i += 1 }
+    // A title is read past, not used.
+    if i < stop && (t[i] == '"' || t[i] == '\'') {
+        i = std.bytes.find_byte(t, i + 1, stop, t[i]) + 1
+        while i < stop && t[i] == ' ' { i += 1 }
+    }
+    if i < stop && t[i] == ')' { .Some(Address { start, end, after: i + 1 }) } else { .None }
+}
+
+fn starts_url(t: [u8], at: u64, to: u64) -> bool {
+    std.bytes.starts_with(t[at..to], b"https://") || std.bytes.starts_with(t[at..to], b"http://")
+}
+
+/// The end of a bare address in running text, without the punctuation that ends the sentence.
+fn end_of_url(t: [u8], at: u64, to: u64) -> u64 {
+    let i = at
+    let opened: u64 = 0
+    let closed: u64 = 0
+    while i < to && !is_blank(t[i]) && t[i] != '<' && t[i] != '`' {
+        if t[i] == '(' { opened += 1 }
+        if t[i] == ')' { closed += 1 }
+        i += 1
+    }
+    while i > at {
+        let c = t[i - 1]
+        if c == ')' && closed > opened { closed -= 1; i -= 1; continue }
+        if c != ')' && c != '/' && c != '-' && c != '=' && c != '&' && c != '#' && c != '%' && c != '+' && is_punctuation(c) { i -= 1; continue }
+        break
+    }
+    i
+}
+
+/// Code between backticks. In a table, `\|` stands for a plain `|`.
+fn put_code(t: [u8], start: u64, end: u64, cell: bool, mut out: Sink) {
+    let a = start
+    let b = end
+    // One space on each side is only there to separate the backticks.
+    if b > a + 2 && t[a] == ' ' && t[b - 1] == ' ' { a += 1; b -= 1 }
+    out.put(CODE, 0, 0, 0)
+    if cell {
+        let i = a
+        while i + 1 < b {
+            if t[i] == '\\' && t[i + 1] == '|' { out.text(a, i); a = i + 1; i += 1 }
+            i += 1
+        }
+    }
+    out.text(a, b)
+    out.close()
+}
+
+/// The number in `[12]` or `[^12]` at `at`, with the position behind it.
+fn read_cite(t: [u8], at: u64, to: u64) -> Option<(u32, u64)> {
+    let i = at + 1
+    if i < to && t[i] == '^' { i += 1 }
+    let first = i
+    let n: u32 = 0
+    while i < to && i < first + 3 && is_digit(t[i]) { n = n * 10 + (t[i] - '0').to_u32(); i += 1 }
+    if i == first || i >= to || t[i] != ']' { return .None }
+    if i + 1 < to && t[i + 1] == '(' { return .None }
+    .Some((n, i + 1))
+}
+
+/// Length of `<br>`, `<br/>` or `<br />` at `at`, or 0.
+fn html_break(t: [u8], at: u64, to: u64) -> u64 {
+    for tag in ["<br>", "<br/>", "<br />"] {
+        if std.bytes.starts_with(t[at..to], tag) { return tag.len() }
+    }
+    0
+}
+
+fn put_marks(want: u64, c: u8, mut out: Sink) {
+    if c == '~' { out.put(STRUCK, 0, 0, 0); return }
+    if want >= 2 { out.put(STRONG, 0, 0, 0) }
+    if want != 2 { out.put(EMPHASIS, 0, 0, 0) }
+}
+
+fn close_marks(want: u64, mut out: Sink) {
+    out.close()
+    if want == 3 { out.close() }
+}
+
+/// Parses `t[from..to]`, the text of one paragraph, heading or cell.
+pub fn inline(t: [u8], from: u64, to: u64, place: Place, mut out: Sink) {
+    // Only the last line of a text that is still arriving can be half-finished.
+    let live = out.live && to == out.end
+    let inner = Place { depth: place.depth + 1, ..place }
+    let deep = place.depth >= DEEPEST
+    let at = from
+    // Start of the plain text that is not written yet.
+    let run = from
+    // Markers that have no end in the rest of this text. Looking again would find nothing.
+    let lost_star: [bool; 4] = [false, false, false, false]
+    let lost_line: [bool; 4] = [false, false, false, false]
+    let lost_wave = false
+    let lost_code: u64 = 0
+    let lost_tag = false
+    while at < to {
+        let c = t[at]
+        if c == '\\' {
+            if at + 1 >= to {
+                if live { out.text(run, at); return }
+                at += 1
+            } else if t[at + 1] == '\n' {
+                out.text(run, at)
+                out.put(BREAK, 0, 0, 0)
+                at = skip_margin(t, at + 2, to, place.quotes)
+                run = at
+            } else if is_punctuation(t[at + 1]) {
+                out.text(run, at)
+                run = at + 1
+                at += 2
+            } else { at += 1 }
+        } else if c == '\n' {
+            let end = at
+            while end > run && (t[end - 1] == ' ' || t[end - 1] == '\r') { end -= 1 }
+            if at - end >= 2 && t[at - 1] == ' ' {
+                out.text(run, end)
+                out.put(BREAK, 0, 0, 0)
+            } else { out.text(run, at + 1) }
+            at = skip_margin(t, at + 1, to, place.quotes)
+            run = at
+        } else if c == '`' {
+            let n = run_of(t, at, to, '`')
+            let bit = if n < 64 { 1u64 << n } else { 1 }
+            let end = if lost_code & bit != 0 { to } else { close_code(t, at + n, to, n) }
+            if end < to {
+                out.text(run, at)
+                put_code(t, at + n, end, place.cell, mut out)
+                at = end + n
+                run = at
+            } else if live {
+                out.text(run, at)
+                // Part of the closing backticks may be here already.
+                let stop = to
+                while stop > at + n && t[stop - 1] == '`' { stop -= 1 }
+                if stop > at + n { put_code(t, at + n, stop, place.cell, mut out) }
+                return
+            } else {
+                lost_code |= bit
+                at += n
+            }
+        } else if (c == '*' || c == '_' || c == '~') && !deep {
+            let n = run_of(t, at, to, c)
+            let after = at + n
+            if after >= to {
+                // A lone marker at the end: the start of something, or half of a closing pair.
+                if live { out.text(run, at); return }
+                at = after
+                continue
+            }
+            let glued = at > from && is_word(t[at - 1])
+            let fits = if c == '~' { n == 2 } else { n <= 3 }
+            if !fits || is_blank(t[after]) || (c == '_' && glued) { at = after; continue }
+            let lost = if c == '*' { lost_star[n] } else if c == '_' { lost_line[n] } else { lost_wave }
+            let end = if lost { to } else { close_mark(t, after, to, c, n) }
+            if end < to {
+                out.text(run, at)
+                put_marks(n, c, mut out)
+                inline(t, after, end, inner, mut out)
+                close_marks(n, mut out)
+                at = end + n
+                run = at
+            } else if live && !glued {
+                out.text(run, at)
+                put_marks(n, c, mut out)
+                inline(t, after, to, inner, mut out)
+                close_marks(n, mut out)
+                return
+            } else {
+                if c == '*' { lost_star[n] = true } else if c == '_' { lost_line[n] = true } else { lost_wave = true }
+                at = after
+            }
+        } else if c == '[' || (c == '!' && at + 1 < to && t[at + 1] == '[') {
+            // A picture becomes a link, so that an answer can't load anything by itself.
+            let open = if c == '!' { at + 1 } else { at }
+            if c == '[' {
+                if read_cite(t, at, to) is .Some(cite) {
+                    out.text(run, at)
+                    out.put(CITE, cite.0, at, cite.1)
+                    at = cite.1
+                    run = at
+                    continue
+                }
+            }
+            if deep { at = open + 1; continue }
+            let shut = close_label(t, open + 1, to)
+            if shut >= to {
+                if live && to - open <= LONGEST_LABEL {
+                    // The rest of the link is on its way. Show its text without the bracket.
+                    out.text(run, at)
+                    let digits = open + 1
+                    while digits < to && (is_digit(t[digits]) || t[digits] == '^') { digits += 1 }
+                    if digits >= to { return }
+                    at = open + 1
+                    run = at
+                } else { at = open + 1 }
+                continue
+            }
+            if shut + 1 < to && t[shut + 1] == '(' {
+                if read_address(t, shut + 2, to) is .Some(address) {
+                    out.text(run, at)
+                    out.put(LINK, 1, address.start, address.end)
+                    if shut == open + 1 { out.text(address.start, address.end) }
+                    else { inline(t, open + 1, shut, inner, mut out) }
+                    out.close()
+                    at = address.after
+                    run = at
+                    continue
+                }
+                if live && to - shut <= LONGEST_URL && std.bytes.find_byte(t, shut, to, '\n') >= to {
+                    out.text(run, at)
+                    inline(t, open + 1, shut, inner, mut out)
+                    return
+                }
+            } else if live && shut + 1 >= to {
+                out.text(run, at)
+                inline(t, open + 1, shut, inner, mut out)
+                return
+            }
+            at = open + 1
+        } else if c == '!' && live && at + 1 >= to {
+            // Either the end of a sentence or the start of a picture. Show it.
+            at += 1
+        } else if c == '<' && live && out.half_name(t, at) {
+            out.text(run, at)
+            return
+        } else if c == '<' && !deep && !lost_tag && out.meets_component(t, at, to) {
+            let attributes: Vec<Attribute> = []
+            let tag = read_tag(t[0..to], at, mut attributes)
+            if tag.status != WHOLE {
+                if live && tag.status != NOT_A_TAG {
+                    out.text(run, at)
+                    return
+                }
+                if tag.status != NOT_A_TAG { lost_tag = true }
+                at += 1
+                continue
+            }
+            out.text(run, at)
+            out.put(COMPONENT, 0, tag.name.from, tag.name.to)
+            out.props(attributes)
+            at = tag.after
+            if !tag.alone {
+                let shut = close_tag(t, tag, to)
+                inline(t, tag.after, before_half_tag(t, tag.after, shut, live), inner, mut out)
+                at = std.num.min(std.bytes.find_byte(t, shut, to, '>') + 1, to)
+            }
+            out.close()
+            run = at
+        } else if c == '<' {
+            let br = html_break(t, at, to)
+            if br > 0 {
+                out.text(run, at)
+                out.put(BREAK, 0, 0, 0)
+                at += br
+                run = at
+            } else if starts_url(t, at + 1, to) {
+                let end = at + 1
+                while end < to && !is_blank(t[end]) && t[end] != '>' { end += 1 }
+                if end < to && t[end] == '>' {
+                    out.text(run, at)
+                    out.put(LINK, 0, at + 1, end)
+                    out.text(at + 1, end)
+                    out.close()
+                    at = end + 1
+                    run = at
+                } else { at += 1 }
+            } else { at += 1 }
+        } else if c == 'h' && (at == from || !is_word(t[at - 1])) && starts_url(t, at, to) {
+            let end = end_of_url(t, at, to)
+            if end > at + 8 {
+                out.text(run, at)
+                out.put(LINK, 0, at, end)
+                out.text(at, end)
+                out.close()
+                run = end
+            }
+            at = std.num.max(end, at + 1)
+        } else if c == '&' {
+            let end = past_entity(t[0..to], at)
+            if end == 1 && live {
+                out.text(run, at)
+                return
+            }
+            if end > 1 {
+                out.text(run, at)
+                out.put(ENTITY, 0, at, end)
+                at = end
+                run = at
+            } else { at += 1 }
+        } else { at += 1 }
+    }
+    out.text(run, to)
+}

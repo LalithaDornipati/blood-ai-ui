@@ -1,0 +1,214 @@
+import {
+  Component, Fragment, type ComponentType, type ReactNode, createElement, memo, useEffect, useRef, useState,
+} from 'react'
+import { JsxStream, MarkdownStream } from '../engine/engine.ts'
+import type { Block, Node } from '../engine/ops.ts'
+import { CodeBlock } from './Code.tsx'
+import { classes, Hidden, useEngine } from './shared.tsx'
+import { Cite, safeUrl, type Source } from './Sources.tsx'
+
+/** Remembers what was read, so that new text costs only its own length. */
+class Reader {
+  #stream: MarkdownStream | JsxStream | undefined
+  #kind = ''
+  #text = ''
+  #done = false
+  #blocks: Block[] = []
+
+  /** Returns the same blocks for the same text, however often React asks. */
+  read(text: string, done: boolean, format: Format, components: string[]): Block[] | undefined {
+    const kind = `${format} ${components.join(' ')}`
+    if (kind !== this.#kind) { this.close(); this.#kind = kind }
+    if (this.#stream && text === this.#text && done === this.#done) return this.#blocks
+    try {
+      if (!this.#stream || this.#done || !text.startsWith(this.#text)) {
+        this.close()
+        this.#stream = format === 'jsx' ? new JsxStream() : new MarkdownStream(components)
+      }
+      this.#blocks = this.#stream!.push(text.slice(this.#text.length), done)
+      this.#text = text
+      this.#done = done
+      return this.#blocks
+    } catch {
+      this.close()
+      return undefined
+    }
+  }
+
+  close(): void {
+    this.#stream?.close()
+    this.#stream = undefined
+    this.#text = ''
+    this.#done = false
+    this.#blocks = []
+  }
+}
+
+type Format = 'markdown' | 'jsx'
+
+/** Some AIs write Markdown although they were asked for JSX. Until a tag for text arrives, it is read as Markdown. */
+const written = (text: string, format: Format): Format =>
+  format === 'jsx' && !/^\s*[<{]/.test(text) && !/<\/?[a-z][a-z\d]*[\s/>]/.test(text) ? 'markdown' : format
+
+/**
+ * Your own components by name. `Chart` can stand in an answer as `<Chart data={[1, 2]} />`, and
+ * `a` or `table` takes the place of that element.
+ */
+// Each component has its own props, and nothing can check what an AI writes. So `any` is the truth here.
+export type Components = { [name: string]: ComponentType<any> | string }
+
+export interface StreamingAnswerProps {
+  /** The whole text so far. */
+  text: string
+  /** What the AI writes: Markdown that may hold your components, or JSX tags such as `<p>`. JSX without any tag is read as Markdown. */
+  format?: Format
+  /** Props come from the AI and hold only plain data. Check them as you would check a form. */
+  components?: Components
+  /** True while more text is coming. */
+  streaming?: boolean
+  /** `[1]` in the text becomes a link to the first source. Without a source it stays text. */
+  sources?: Source[]
+  /** Draws code blocks in your own way. */
+  renderCode?: (code: { code: string; language: string; streaming: boolean }) => ReactNode
+  /** The level that `#` gets on your page, so that answers fit into its outline. */
+  topHeading?: 1 | 2 | 3 | 4 | 5 | 6
+  className?: string
+}
+
+type Context = Pick<StreamingAnswerProps, 'sources' | 'renderCode'> & { topHeading: number; components: Components; linked?: boolean }
+
+const Missing = ({ name }: { name: string }) => <span className="ai-missing">“{name}” can’t be shown here.</span>
+
+/** An AI can pass props that a component does not expect. Then only that component is missing. */
+class Guard extends Component<{ node: Node; name: string; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  override componentDidUpdate(before: { node: Node }) {
+    if (this.state.failed && before.node !== this.props.node) this.setState({ failed: false })
+  }
+  override render() { return this.state.failed ? <Missing name={this.props.name} /> : this.props.children }
+}
+
+const SIMPLE = { paragraph: 'p', quote: 'blockquote', strong: 'strong', emphasis: 'em', struck: 'del' } as const
+
+function draw(nodes: Node[], context: Context, settled: boolean): ReactNode[] {
+  const own = context.components
+  const pick = (name: string): ComponentType<any> | string => (Object.hasOwn(own, name) ? own[name]! : name)
+  return nodes.map((node, key) => {
+    const inside = 'children' in node ? draw(node.children, node.type === 'link' ? { ...context, linked: true } : context, settled) : undefined
+    switch (node.type) {
+      case 'text': return node.text
+      case 'paragraph': case 'quote': case 'strong': case 'emphasis': case 'struck':
+        return createElement(pick(SIMPLE[node.type]), { key }, inside)
+      case 'heading':
+        return createElement(pick(`h${Math.min(6, node.level + context.topHeading - 1)}`), { key, className: `ai-h${node.level}` }, inside)
+      case 'code': return createElement(pick('code'), { key }, node.text)
+      case 'codeBlock': {
+        const { code, language } = node
+        if (own.pre || own.code) {
+          const className = language && `language-${language}`
+          return createElement(pick('pre'), { key }, createElement(pick('code'), { ...(className && { className }) }, code.replace(/\n?$/, '\n')))
+        }
+        return context.renderCode
+          ? <div key={key}>{context.renderCode({ code, language, streaming: !settled && !node.closed })}</div>
+          : <CodeBlock key={key} code={code} language={language} />
+      }
+      case 'bullets': return createElement(pick('ul'), { key, className: classes(node.spaced && 'ai-spaced') }, inside)
+      case 'numbers': return createElement(pick('ol'), { key, start: node.first, className: classes(node.spaced && 'ai-spaced') }, inside)
+      case 'item':
+        return node.task === 'none'
+          ? createElement(pick('li'), { key }, inside)
+          : createElement(pick('li'), { key, className: `ai-task ai-${node.task}` },
+            <Hidden>{node.task === 'done' ? 'Done: ' : 'To do: '}</Hidden>, inside)
+      case 'table': {
+        const first = node.children[0]
+        const heads = first?.type === 'row' && first.header ? 1 : 0
+        const parts = [['thead', inside!.slice(0, heads)], ['tbody', inside!.slice(heads)]] as const
+        return (
+          <div key={key} className="ai-table" tabIndex={0} role="region" aria-label="Table, scrolls sideways">
+            {createElement(pick('table'), null, ...parts.map(([name, rows]) => rows.length > 0 && createElement(pick(name), null, rows)))}
+          </div>
+        )
+      }
+      case 'row':
+        return createElement(pick('tr'), { key }, node.children.map((cell, i) => {
+          if (cell.type !== 'cell') return null
+          const props = { key: i, style: cell.align && { textAlign: cell.align }, ...(node.header && { scope: 'col' }) }
+          return createElement(pick(node.header ? 'th' : 'td'), props, draw(cell.children, context, settled))
+        }))
+      case 'cell': return null
+      case 'link': {
+        // Pictures become links too, and an AI can put one inside a link. A page allows no link in a link.
+        if (context.linked) return <Fragment key={key}>{inside}</Fragment>
+        const href = safeUrl(node.url)
+        return href
+          ? createElement(pick('a'), { key, href, target: '_blank', rel: 'noopener noreferrer nofollow' }, inside)
+          : <span key={key}>{inside}</span>
+      }
+      case 'cite': {
+        const source = context.linked ? undefined : context.sources?.[node.number - 1]
+        return source ? <Cite key={key} number={node.number} source={source} /> : node.text
+      }
+      case 'rule': return createElement(pick('hr'), { key })
+      case 'break': return createElement(pick('br'), { key })
+      case 'component':
+        if (!Object.hasOwn(own, node.name)) return inside!.length > 0 ? <Fragment key={key}>{inside}</Fragment> : <Missing key={key} name={node.name} />
+        return (
+          <Guard key={key} node={node} name={node.name}>
+            {createElement(own[node.name]!, node.props, ...(inside!.length > 0 ? [inside] : []))}
+          </Guard>
+        )
+    }
+  })
+}
+
+/** A finished block is the same object every time, so React skips it. */
+const BlockView = memo(({ block, sources, renderCode, topHeading, components }: Context & { block: Block }) =>
+  draw([block.node], { sources, renderCode, topHeading, components } as Context, block.settled))
+
+const NONE: Components = {}
+
+/** Drawing starts again when a component is replaced, not when only the object around them is new. */
+function useSame(components: Components): Components {
+  const [last, setLast] = useState(components)
+  const names = Object.keys(components)
+  if (last === components || (names.length === Object.keys(last).length && names.every(n => last[n] === components[n]))) return last
+  setLast(components)
+  return components
+}
+
+/** An answer in Markdown or JSX that looks right while it is still arriving. */
+export function StreamingAnswer({
+  text, format = 'markdown', components: given = NONE, streaming = false, sources, renderCode, topHeading = 3, className,
+}: StreamingAnswerProps) {
+  const ready = useEngine()
+  const [reader] = useState(() => new Reader())
+  useEffect(() => () => reader.close(), [reader])
+  const wasStreaming = useRef(false)
+  useEffect(() => { if (streaming) wasStreaming.current = true }, [streaming])
+
+  const components = useSame(given)
+  const own = Object.keys(components).filter(name => /^[A-Z]/.test(name)).sort()
+  const blocks = ready ? reader.read(text, !streaming, written(text, format), own) : undefined
+  return (
+    <div className={classes('ai-answer', className)} aria-busy={streaming}>
+      {blocks
+        ? blocks.map((block, i) => (
+          <BlockView key={i} block={block} topHeading={topHeading} components={components} {...(sources && { sources })} {...(renderCode && { renderCode })} />
+        ))
+        : <p className="ai-plain">{text}</p>}
+      <span role="status" className="ai-hidden">
+        {streaming ? 'Writing the answer' : wasStreaming.current ? 'The answer is finished' : ''}
+      </span>
+    </div>
+  )
+}
+
+export interface MarkdownProps extends Omit<StreamingAnswerProps, 'text'> { children?: string | null | undefined }
+
+/**
+ * The same with the names that `react-markdown` and Streamdown use, so that an assistant built on
+ * them needs only another import. Their plugins do not work here.
+ */
+export const Markdown = ({ children, topHeading = 1, ...rest }: MarkdownProps) =>
+  <StreamingAnswer text={children ?? ''} topHeading={topHeading} {...rest} />

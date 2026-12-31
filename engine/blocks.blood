@@ -1,0 +1,427 @@
+/// Paragraphs, headings, lists, quotes, tables and code blocks.
+namespace engine
+
+/// Lists and quotes nested deeper than this are shown as plain paragraphs.
+const DEEPEST_BLOCK: u64 = 12
+
+/// One line without its line end. Inside lists and quotes `from` is behind the margin.
+@derive(Copy)
+pub struct Line { from: u64, to: u64 }
+
+/// The first character of a line that is not a space, and its column.
+@derive(Copy)
+struct Start { at: u64, column: u64 }
+
+fn start_of(t: [u8], line: Line) -> Start {
+    let at = line.from
+    let column: u64 = 0
+    while at < line.to {
+        if t[at] == ' ' { column += 1 } else if t[at] == '\t' { column += 4 - column % 4 } else { break }
+        at += 1
+    }
+    Start { at, column }
+}
+
+fn empty(t: [u8], line: Line) -> bool { start_of(t, line).at >= line.to }
+
+/// Splits `t[from..]` into lines.
+pub fn lines_of(t: [u8], from: u64) -> Vec<Line> {
+    let lines: Vec<Line> = []
+    let at = from
+    while at < t.len() {
+        let next = std.bytes.find_byte(t, at, t.len(), '\n')
+        let to = if next > at && t[next - 1] == '\r' { next - 1 } else { next }
+        lines.push(Line { from: at, to })
+        at = next + 1
+    }
+    lines
+}
+
+@derive(Copy)
+struct Fence { mark: u8, count: u64, column: u64, info: u64 }
+
+fn read_fence(t: [u8], line: Line) -> Option<Fence> {
+    let s = start_of(t, line)
+    if s.at >= line.to { return .None }
+    let mark = t[s.at]
+    if mark != '`' && mark != '~' { return .None }
+    let count = run_of(t, s.at, line.to, mark)
+    if count < 3 { return .None }
+    let info = s.at + count
+    if mark == '`' && std.bytes.find_byte(t, info, line.to, '`') < line.to { return .None }
+    .Some(Fence { mark, count, column: s.column, info })
+}
+
+/// The level of a `## heading`, or 0.
+fn heading_level(t: [u8], line: Line) -> u64 {
+    let s = start_of(t, line)
+    let n = run_of(t, s.at, line.to, '#')
+    if n == 0 || n > 6 { return 0 }
+    if s.at + n >= line.to || is_blank(t[s.at + n]) { n } else { 0 }
+}
+
+fn is_rule(t: [u8], line: Line) -> bool {
+    let s = start_of(t, line)
+    if s.at >= line.to { return false }
+    let mark = t[s.at]
+    if mark != '-' && mark != '*' && mark != '_' { return false }
+    let n: u64 = 0
+    for i in s.at..line.to {
+        if t[i] == mark { n += 1 } else if !is_blank(t[i]) { return false }
+    }
+    n >= 3
+}
+
+/// `- ` or `12. ` in front of a list item.
+@derive(Copy)
+struct Marker { ordered: bool, number: u32, column: u64, body: u64, body_column: u64, bare: bool }
+
+fn read_marker(t: [u8], line: Line) -> Option<Marker> {
+    let s = start_of(t, line)
+    if s.at >= line.to { return .None }
+    let i = s.at
+    let ordered = false
+    let number: u32 = 0
+    if t[i] == '-' || t[i] == '*' || t[i] == '+' { i += 1 }
+    else {
+        while i < line.to && i < s.at + 9 && is_digit(t[i]) { number = number * 10 + (t[i] - '0').to_u32(); i += 1 }
+        if i == s.at || i >= line.to || (t[i] != '.' && t[i] != ')') { return .None }
+        ordered = true
+        i += 1
+    }
+    if i < line.to && !is_blank(t[i]) { return .None }
+    if is_rule(t, line) { return .None }
+    let width = i - s.at
+    let gap: u64 = 0
+    while i + gap < line.to && gap < 4 && is_blank(t[i + gap]) { gap += 1 }
+    let bare = empty(t, Line { from: i, to: line.to })
+    if bare || gap == 0 { gap = std.num.min(1, line.to - i) }
+    .Some(Marker { ordered, number, column: s.column, body: i + gap, body_column: s.column + width + std.num.max(gap, 1), bare })
+}
+
+/// Splits a table row into cells. `\|` does not split.
+fn read_cells(t: [u8], line: Line) -> Vec<Line> {
+    let cells: Vec<Line> = []
+    let i = start_of(t, line).at
+    let to = line.to
+    while to > i && is_blank(t[to - 1]) { to -= 1 }
+    if i < to && t[i] == '|' { i += 1 }
+    let from = i
+    while i < to {
+        if t[i] == '\\' { i += 2; continue }
+        if t[i] == '|' { cells.push(trimmed(t, from, i)); from = i + 1 }
+        i += 1
+    }
+    if from < to { cells.push(trimmed(t, from, to)) }
+    cells
+}
+
+fn trimmed(t: [u8], from: u64, to: u64) -> Line {
+    let a = from
+    let b = to
+    while a < b && is_blank(t[a]) { a += 1 }
+    while b > a && is_blank(t[b - 1]) { b -= 1 }
+    Line { from: a, to: b }
+}
+
+/// The alignment of each column in `|:---|---:|`, or nothing if the line is something else.
+fn read_columns(t: [u8], line: Line) -> Option<Vec<u32>> {
+    let pipe = false
+    for i in line.from..line.to {
+        if t[i] == '|' { pipe = true } else if t[i] != '-' && t[i] != ':' && !is_blank(t[i]) { return .None }
+    }
+    if !pipe { return .None }
+    let columns: Vec<u32> = []
+    for cell in read_cells(t, line) {
+        if cell.from >= cell.to { return .None }
+        let left = t[cell.from] == ':'
+        let right = t[cell.to - 1] == ':'
+        let dashes = false
+        for i in cell.from..cell.to {
+            if t[i] == '-' { dashes = true } else if t[i] != ':' || (i != cell.from && i != cell.to - 1) { return .None }
+        }
+        if !dashes { return .None }
+        columns.push(if left && right { 2 } else if right { 3 } else if left { 1 } else { 0 })
+    }
+    if columns.is_empty() { .None } else { .Some(move columns) }
+}
+
+fn has_pipe(t: [u8], line: Line) -> bool { std.bytes.find_byte(t, line.from, line.to, '|') < line.to }
+
+/// The last line is still arriving and holds only markers so far, such as `-` or `##`.
+/// Nobody can tell yet what it will be, so it is not shown.
+fn held(t: [u8], line: Line, out: Sink) -> bool {
+    if !out.live || line.to != t.len() { return false }
+    let s = start_of(t, line)
+    if s.at >= line.to { return false }
+    if out.half_name(t, s.at) { return true }
+    let digits = s.at
+    while digits < line.to && is_digit(t[digits]) { digits += 1 }
+    if digits > s.at {
+        return digits - s.at <= 9 && (digits == line.to || (digits + 1 == line.to && (t[digits] == '.' || t[digits] == ')')))
+    }
+    for i in s.at..line.to {
+        let c = t[i]
+        if !(c == '#' || c == '`' || c == '~' || c == '*' || c == '_' || c == '-' || c == '+' || c == '>' || c == '|' || c == ':' || is_blank(c)) { return false }
+    }
+    true
+}
+
+/// Whether a table starts at line `i`. The columns are empty while the second line is still missing.
+fn read_table(t: [u8], lines: [Line], i: u64, out: Sink) -> Option<Vec<u32>> {
+    let line = lines[i]
+    if !has_pipe(t, line) { return .None }
+    if i + 1 < lines.len() && !held(t, lines[i + 1], out) {
+        let .Some(columns) = read_columns(t, lines[i + 1]) else { return .None }
+        return if read_cells(t, line).len() == columns.len() { .Some(move columns) } else { .None }
+    }
+    let first = start_of(t, line).at
+    // Only a line that is still the newest one may be a table without a second line.
+    if out.live && first < line.to && t[first] == '|' && !held(t, line, out)
+        && (i + 1 < lines.len() || line.to >= out.end) { .Some([]) } else { .None }
+}
+
+/// Whether line `i` ends the paragraph in front of it.
+fn interrupts(t: [u8], lines: [Line], i: u64, out: Sink) -> bool {
+    let line = lines[i]
+    let s = start_of(t, line)
+    if s.at >= line.to { return true }
+    let c = t[s.at]
+    if c == '>' || out.meets_component(t, s.at, line.to) { return true }
+    if heading_level(t, line) > 0 || is_rule(t, line) || read_fence(t, line).is_some() { return true }
+    if read_marker(t, line) is .Some(m) { return !m.bare && (!m.ordered || m.number == 1) }
+    read_table(t, lines, i, out).is_some()
+}
+
+/// Moves the start of a line behind `columns` columns of space.
+fn dedent(t: [u8], line: Line, columns: u64) -> Line {
+    let at = line.from
+    let column: u64 = 0
+    while at < line.to && column < columns {
+        if t[at] == ' ' { column += 1 } else if t[at] == '\t' { column += 4 - column % 4 } else { break }
+        at += 1
+    }
+    Line { from: at, to: line.to }
+}
+
+/// Parses a list that starts at line `i`. Returns the line behind it.
+fn list(t: [u8], lines: [Line], i: u64, first: Marker, place: Place, mut out: Sink) -> u64 {
+    let opener = out.ops.len()
+    out.put(if first.ordered { NUMBERS } else { BULLETS }, 0, 0, 0)
+    let at = i
+    let loose = false
+    let marker = first
+    loop {
+        let body: Vec<Line> = [Line { from: marker.body, to: lines[at].to }]
+        let inside = std.num.min(marker.body_column, marker.column + 2)
+        let next: Option<Marker> = .None
+        let gap = false
+        at += 1
+        while at < lines.len() {
+            let line = lines[at]
+            let s = start_of(t, line)
+            if s.at >= line.to { gap = true; at += 1; continue }
+            if held(t, line, out) && s.column < inside { at += 1; continue }
+            if s.column >= inside {
+                if gap { body.push(Line { from: line.from, to: line.from }); loose = true; gap = false }
+                body.push(dedent(t, line, marker.body_column))
+                at += 1
+                continue
+            }
+            if read_marker(t, line) is .Some(m) {
+                if m.ordered == first.ordered {
+                    if gap { loose = true }
+                    next = .Some(m)
+                }
+                break
+            }
+            // A line without a margin still belongs to the paragraph it follows.
+            if gap || interrupts(t, lines, at, out) { break }
+            body.push(line)
+            at += 1
+        }
+        let head = body[0]
+        let task: u32 = 0
+        if head.to >= head.from + 3 && t[head.from] == '[' && t[head.from + 2] == ']'
+            && (head.to == head.from + 3 || is_blank(t[head.from + 3])) {
+            let c = t[head.from + 1]
+            if c == ' ' { task = 1 } else if c == 'x' || c == 'X' { task = 2 }
+            if task > 0 { body[0] = Line { from: std.num.min(head.from + 4, head.to), to: head.to } }
+        }
+        out.put(ITEM, task, 0, 0)
+        blocks(t, body, false, Place { depth: place.depth + 1, ..place }, mut out)
+        out.close()
+        let .Some(m) = next else { break }
+        marker = m
+    }
+    let spaced: u32 = if loose { 1 } else { 0 }
+    out.ops[opener].value = if first.ordered { first.number * 2 + spaced } else { spaced }
+    out.close()
+    at
+}
+
+fn code_block(t: [u8], lines: [Line], i: u64, fence: Fence, mut out: Sink) -> u64 {
+    let info = trimmed(t, fence.info, lines[i].to)
+    let opener = out.ops.len()
+    out.put(CODE_BLOCK, 0, info.from, info.to)
+    let at = i + 1
+    // Lines that follow each other in the text are written as one piece.
+    let from: u64 = 0
+    let to: u64 = 0
+    while at < lines.len() {
+        let line = lines[at]
+        let s = start_of(t, line)
+        let n = run_of(t, s.at, line.to, fence.mark)
+        if n > 0 && s.at + n + run_of(t, s.at + n, line.to, ' ') >= line.to {
+            if n >= fence.count { out.ops[opener].value = 1; at += 1; break }
+            // Part of the closing fence.
+            if out.live && line.to == t.len() { at += 1; break }
+        }
+        let code = dedent(t, line, fence.column)
+        let end = std.num.min(line.to + 1, t.len())
+        if code.from == to && to > from { to = end } else {
+            out.text(from, to)
+            from = code.from
+            to = end
+        }
+        at += 1
+    }
+    out.text(from, to)
+    out.close()
+    at
+}
+
+fn table_row(t: [u8], line: Line, columns: [u32], header: bool, place: Place, mut out: Sink) {
+    let cells = read_cells(t, line)
+    let width = if columns.is_empty() { cells.len() } else { columns.len() }
+    out.put(ROW, if header { 1 } else { 0 }, 0, 0)
+    for k in 0..width {
+        out.put(CELL, if columns.is_empty() { 0 } else { columns[k] }, 0, 0)
+        if k < cells.len() {
+            inline(t, cells[k].from, cells[k].to, Place { cell: true, depth: 0, ..place }, mut out)
+        }
+        out.close()
+    }
+    out.close()
+}
+
+/// Reads one of the page's components on lines of its own. What stands between its tags is
+/// Markdown again. Returns the line behind it, or `i` if this is a sentence.
+fn component(t: [u8], lines: [Line], i: u64, place: Place, mut out: Sink) -> u64 {
+    let at = start_of(t, lines[i]).at
+    let attributes: Vec<Attribute> = []
+    let tag = read_tag(t, at, mut attributes)
+    if tag.status != WHOLE {
+        if tag.status == NOT_A_TAG { return i }
+        if out.live { return lines.len() }
+        out.lost = true
+        return i
+    }
+    let limit = lines[lines.len() - 1].to
+    let shut = if tag.alone { tag.after } else { close_tag(t, tag, limit) }
+    let after = shut
+    if !tag.alone && shut < limit { after = std.num.min(std.bytes.find_byte(t, shut, t.len(), '>') + 1, t.len()) }
+    let next = i
+    while next < lines.len() && lines[next].from < after {
+        if lines[next].to >= after && !empty(t, Line { from: after, to: lines[next].to }) { return i }
+        next += 1
+    }
+    out.put(COMPONENT, 0, tag.name.from, tag.name.to)
+    out.props(attributes)
+    if !tag.alone {
+        let stop = before_half_tag(t, tag.after, shut, out.live)
+        if std.bytes.find_byte(t, tag.after, stop, '\n') < stop {
+            let body: Vec<Line> = []
+            for l in lines {
+                if l.to >= tag.after && l.from < stop { body.push(Line { from: std.num.max(l.from, tag.after), to: std.num.min(l.to, stop) }) }
+            }
+            blocks(t, body, false, Place { cell: false, depth: place.depth + 1, ..place }, mut out)
+        } else {
+            let line = trimmed(t, tag.after, stop)
+            inline(t, line.from, line.to, Place { depth: 0, ..place }, mut out)
+        }
+    }
+    out.close()
+    std.num.max(next, i + 1)
+}
+
+/// Parses `lines`. `top` wraps every block in a `BLOCK`.
+pub fn blocks(t: [u8], lines: [Line], top: bool, place: Place, mut out: Sink) {
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = lines[i]
+        let s = start_of(t, line)
+        if s.at >= line.to || held(t, line, out) { i += 1; continue }
+        let nested = place.depth < DEEPEST_BLOCK
+        if top { out.put(BLOCK, 0, line.from, 0) }
+        if nested && !out.lost && out.meets_component(t, s.at, line.to) {
+            let before = out.ops.len()
+            let next = component(t, lines, i, place, mut out)
+            if next > i {
+                // Nothing to show yet: the tag is still arriving.
+                if top && out.ops.len() == before { out.ops.truncate(before - 1) } else if top { out.close() }
+                i = next
+                continue
+            }
+        }
+        let level = heading_level(t, line)
+        let text = Place { depth: 0, ..place }
+        if read_fence(t, line) is .Some(fence) {
+            i = code_block(t, lines, i, fence, mut out)
+        } else if level > 0 {
+            let body = trimmed(t, s.at + level, line.to)
+            // `## Title ##` is the same as `## Title`.
+            let end = body.to
+            while end > body.from && t[end - 1] == '#' { end -= 1 }
+            if end < body.to && (end == body.from || is_blank(t[end - 1])) { body = trimmed(t, body.from, end) }
+            out.put(HEADING, level.to_u32(), 0, 0)
+            inline(t, body.from, body.to, text, mut out)
+            out.close()
+            i += 1
+        } else if is_rule(t, line) {
+            out.put(RULE, 0, 0, 0)
+            i += 1
+        } else if nested && t[s.at] == '>' {
+            let body: Vec<Line> = []
+            while i < lines.len() {
+                let l = lines[i]
+                let q = start_of(t, l)
+                if q.at >= l.to { break }
+                if t[q.at] == '>' {
+                    let from = q.at + 1
+                    if from < l.to && t[from] == ' ' { from += 1 }
+                    body.push(Line { from, to: l.to })
+                } else {
+                    if interrupts(t, lines, i, out) || empty(t, body[body.len() - 1]) { break }
+                    body.push(l)
+                }
+                i += 1
+            }
+            out.put(QUOTE, 0, 0, 0)
+            blocks(t, body, false, Place { quotes: place.quotes + 1, cell: false, depth: place.depth + 1 }, mut out)
+            out.close()
+        } else if nested && read_marker(t, line) is .Some(marker) {
+            i = list(t, lines, i, marker, place, mut out)
+        } else if read_table(t, lines, i, out) is .Some(columns) {
+            out.put(TABLE, 0, 0, 0)
+            table_row(t, line, columns, true, place, mut out)
+            i += 2
+            while i < lines.len() && has_pipe(t, lines[i]) && !held(t, lines[i], out) {
+                table_row(t, lines[i], columns, false, place, mut out)
+                i += 1
+            }
+            out.close()
+        } else {
+            let end = line.to
+            i += 1
+            while i < lines.len() && !held(t, lines[i], out) && !interrupts(t, lines, i, out) {
+                end = lines[i].to
+                i += 1
+            }
+            out.put(PARAGRAPH, 0, 0, 0)
+            inline(t, s.at, trimmed(t, s.at, end).to, text, mut out)
+            out.close()
+        }
+        if top { out.close() }
+    }
+}

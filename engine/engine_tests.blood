@@ -1,0 +1,351 @@
+namespace engine
+
+fn name_of(kind: u32) -> str {
+    let names: [str; 25] = [
+        "", "", "", "p", "h", "code", "ul", "ol", "li", "quote", "table", "row", "cell", "hr",
+        "b", "i", "s", "c", "a", "cite", "br", "", "", "", "",
+    ]
+    names[kind.to_u64()].clone()
+}
+
+/// The ops of a text as brackets, such as `p(Hello b(you))`. Positions must be plain ASCII.
+fn drawn(d: Doc) -> str {
+    let out = std.bytes.Bytes.new()
+    let depth: Vec<u32> = []
+    for op in d.sink.ops {
+        if op.kind == BLOCK { depth.push(BLOCK); continue }
+        if op.kind == CLOSE {
+            let last = depth[depth.len() - 1]
+            depth.truncate(depth.len() - 1)
+            if last != BLOCK { out.push_byte(')') }
+            continue
+        }
+        if op.kind == TEXT || op.kind == QUOTED || op.kind == ENTITY {
+            for c in d.text[op.start.to_u64()..op.end.to_u64()] { out.push_byte(if c == '\n' { '/' } else { c }) }
+            continue
+        }
+        out.push_str(name_of(op.kind))
+        if op.value > 0 && op.kind != LINK { out.push_u64(op.value.to_u64()) }
+        if op.kind == RULE || op.kind == BREAK || op.kind == CITE { out.push_str(";"); continue }
+        if op.kind == LINK || op.kind == CODE_BLOCK || op.kind == COMPONENT || op.kind == PROP {
+            out.push_str("<")
+            out.push_bytes(d.text[op.start.to_u64()..op.end.to_u64()])
+            out.push_str(">")
+        }
+        out.push_byte('(')
+        depth.push(op.kind)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn whole(text: str) -> str { let d = Doc.new(false, b""); d.push(text, true); drawn(d) }
+fn partial(text: str) -> str { let d = Doc.new(false, b""); d.push(text, false); drawn(d) }
+
+fn shown(text: str) -> str { let d = Doc.new(true, b""); d.push(text, true); drawn(d) }
+fn arriving(text: str) -> str { let d = Doc.new(true, b""); d.push(text, false); drawn(d) }
+
+fn mixed(text: str, done: bool) -> str { let d = Doc.new(false, b"Chart Card Badge"); d.push(text, done); drawn(d) }
+
+test "Markdown with components" {
+    assert mixed("**a**\n<Chart data={[\n1]} />\nb", true) == "p(b(a))<Chart>(2<data>([/1]))p(b)"
+    assert mixed("<Card title=\"x\">\n\n**a**\n\n- b\n\n</Card>\n\nc", true) == "<Card>(1<title>(x)p(b(a))ul(li(p(b))))p(c)"
+    assert mixed("<Card>\n<Card>\na\n</Card>\nb\n</Card>", true) == "<Card>(<Card>(p(a))p(b))"
+    assert mixed("Now <Badge>**new**</Badge> and <Chart/>.", true) == "p(Now <Badge>(b(new)) and <Chart>().)"
+    assert mixed("<Badge>new</Badge> here", true) == "p(<Badge>(new) here)"
+    assert mixed("<Badge>new</Badge>", true) == "<Badge>(new)"
+    assert mixed("<Other>a</Other>", true) == "p(<Other>a</Other>)"
+    assert mixed("a\n<Cha", false) == "p(a)"
+    assert mixed("a\n<Chart data={[1", false) == "p(a)"
+    assert mixed("a <Chart data={[1", false) == "p(a )"
+    assert mixed("<Card>\na **b", false) == "<Card>(p(a b(b)))"
+    assert mixed("<Card>\na\n</Ca", false) == "<Card>(p(a))"
+    assert mixed("a <Badge>b</Ba", false) == "p(a <Badge>(b))"
+}
+
+test "block kinds" {
+    assert whole("# One\nText\nmore\n\n---\nLast") == "h1(One)p(Text/more)hr;p(Last)"
+    assert whole("## Two ##") == "h2(Two)"
+    assert whole("#tag") == "p(#tag)"
+    assert whole("```ts\nlet a\n\nlet b\n```\nAfter") == "code1<ts>(let a//let b/)p(After)"
+    assert whole("~~~\n```\n~~~") == "code1<>(```/)"
+    assert whole("> a\n> b\n>\n> - c") == "quote(p(a/b)ul(li(p(c))))"
+}
+
+test "list kinds" {
+    assert whole("- a\n- b") == "ul(li(p(a))li(p(b)))"
+    assert whole("3. a\n4. b") == "ol6(li(p(a))li(p(b)))"
+    assert whole("- a\n\n- b") == "ul1(li(p(a))li(p(b)))"
+    assert whole("1. a\n   - b\n   - c\n2. d") == "ol2(li(p(a)ul(li(p(b))li(p(c))))li(p(d)))"
+    assert whole("1. a\n  - b\n2. d") == "ol2(li(p(a)ul(li(p(b))))li(p(d)))"
+    assert whole("- [ ] a\n- [x] b") == "ul(li1(p(a))li2(p(b)))"
+    assert whole("- a\n  ```js\n  x\n    y\n  ```\n- b") == "ul(li(p(a)code1<js>(x/  y/))li(p(b)))"
+    assert whole("- a\nlazy\n\nout") == "ul(li(p(a/lazy)))p(out)"
+    assert whole("In\n1985. It was") == "p(In/1985. It was)"
+}
+
+test "tables" {
+    assert whole("| a | b |\n|:--|--:|\n| 1 | `x\\|y` |\n| 2 |") ==
+        "table(row1(cell1(a)cell3(b))row(cell1(1)cell3(c(x|y)))row(cell1(2)cell3()))"
+    assert whole("a | b\nc") == "p(a | b/c)"
+}
+
+test "inside a line" {
+    assert whole("**a** *b* ***c*** ~~d~~ `e`") == "p(b(a) i(b) b(i(c)) s(d) c(e))"
+    assert whole("**a *b***") == "p(b(a i(b)))"
+    assert whole("snake_case_name 2*3*4 5 * 6") == "p(snake_case_name 2i(3)4 5 * 6)"
+    assert whole("\\*no\\*") == "p(*no*)"
+    assert whole("`` a`b ``") == "p(c(a`b))"
+    assert whole("**open") == "p(**open)"
+    assert whole("a  \nb<br>c") == "p(abr;bbr;c)"
+    assert whole("text [1][2] and [x]") == "p(text cite1;cite2; and [x])"
+}
+
+test "signs that are written as names" {
+    assert whole("a &lt;b&gt; &#33;") == "p(a &lt;b&gt; &#33;)"
+    assert whole("AT&T & R&D; `&lt;`") == "p(AT&T & R&D; c(&lt;))"
+    assert partial("10&nb") == "p(10)"
+    assert whole("10&nb") == "p(10&nb)"
+}
+
+test "links" {
+    assert whole("[a **b**](https://x.y/z_(q) \"t\")") == "p(a<https://x.y/z_(q)>(a b(b)))"
+    assert whole("See https://x.y/a.") == "p(See a<https://x.y/a>(https://x.y/a).)"
+    assert whole("(https://x.y/a)") == "p((a<https://x.y/a>(https://x.y/a)))"
+    assert whole("![pic](https://x.y/p.png)") == "p(a<https://x.y/p.png>(pic))"
+    assert whole("<https://x.y>") == "p(a<https://x.y>(https://x.y))"
+    assert whole("[a](b") == "p([a](b)"
+}
+
+test "half-finished text looks finished" {
+    assert partial("a **bo") == "p(a b(bo))"
+    assert partial("a **bo\n") == "p(a b(bo))"
+    assert partial("a **bo*") == "p(a b(bo))"
+    assert partial("a **") == "p(a )"
+    assert partial("a `co") == "p(a c(co))"
+    assert partial("see [the do") == "p(see the do)"
+    assert partial("see [docs](https://exa") == "p(see docs)"
+    assert partial("as shown [1") == "p(as shown )"
+    assert partial("Text\n\n-") == "p(Text)"
+    assert partial("Text\n\n##") == "p(Text)"
+    assert partial("| a | b") == "table(row1(cell(a)cell(b)))"
+    assert partial("| a | b |\n|--") == "table(row1(cell(a)cell(b)))"
+    assert partial("```js\nx\n``") == "code<js>(x/)"
+    assert partial("- a\n- **b") == "ul(li(p(a))li(p(b(b))))"
+}
+
+test "positions count the way JavaScript does" {
+    let d = Doc.new(false, b"")
+    d.push("é😀 **x**", true)
+    let op = d.sink.ops[4]
+    assert op.kind == TEXT && op.start == 6 && op.end == 7
+}
+
+const PIECES: [str; 40] = [
+    "word", " ", " ", "\n", "\n", "\n\n", "**", "*", "_", "`", "```", "```js\n", "# ", "## ", "- ", "  - ", "1. ", "2. ",
+    "> ", "| a | b |", "|---|---|", "|", "[", "]", "(", ")", "[1]", "[x](https://a.b)", "https://c.d/e", "\\", "---",
+    "~~", "<br>", "é", "😀", "\r\n", "    ", "\t", "!", ":",
+]
+
+/// Every op that will not change again, as numbers.
+fn collect(mut kept: Vec<Op>, d: Doc) {
+    let settled = false
+    for op in d.sink.ops {
+        if op.kind == BLOCK { settled = op.value == 1 }
+        if settled { kept.push(op) }
+    }
+}
+
+test "every way to cut a text gives the same result" (seed: u64, mut random: std.Tape) {
+    for _ in 0..20 {
+        let text = std.bytes.Bytes.new()
+        for _ in 0..1 + random.pick(30) { text.push_str(PIECES[random.pick(40)]) }
+        let once = Doc.new(false, b"")
+        once.push(text.view_of(), true)
+        let kept: Vec<Op> = []
+        let d = Doc.new(false, b"")
+        let at: u64 = 0
+        let bytes = text.view_of()
+        while at < bytes.len() {
+            let to = std.num.min(at + 1 + random.pick(6), bytes.len())
+            while to < bytes.len() && width(bytes[to]) == 0 { to += 1 }
+            d.push(bytes[at..to], false)
+            collect(mut kept, d)
+            at = to
+        }
+        d.push(b"", true)
+        collect(mut kept, d)
+        assert kept == once.sink.ops
+    }
+}
+
+const PARTS: [str; 8] = ["<Chart data={[1]} />", "<Card>", "</Card>", "<Card title=\"a\">", "<Chart", " a={", "/>", "<Card>\nx\n</Card>\n"]
+
+test "Markdown with components: every way to cut a text gives the same result" (seed: u64, mut random: std.Tape) {
+    for _ in 0..20 {
+        let text = std.bytes.Bytes.new()
+        for _ in 0..1 + random.pick(30) { text.push_str(if random.pick(4) == 0 { PARTS[random.pick(8)] } else { PIECES[random.pick(40)] }) }
+        let once = Doc.new(false, b"Chart Card")
+        once.push(text.view_of(), true)
+        let kept: Vec<Op> = []
+        let d = Doc.new(false, b"Chart Card")
+        let at: u64 = 0
+        let bytes = text.view_of()
+        while at < bytes.len() {
+            let to = std.num.min(at + 1 + random.pick(6), bytes.len())
+            while to < bytes.len() && width(bytes[to]) == 0 { to += 1 }
+            d.push(bytes[at..to], false)
+            collect(mut kept, d)
+            at = to
+        }
+        d.push(b"", true)
+        collect(mut kept, d)
+        assert kept == once.sink.ops
+    }
+}
+
+test "JSX: blocks and words" {
+    assert shown("<h2>One</h2>\n<p>\n  Text\n  <strong>more</strong>\n  .\n</p>\n<hr />\n<p>Last</p>") ==
+        "h2(One)p(Text/b(more).)hr;p(Last)"
+    assert shown("<><div><p>a</p></div></>") == "p(a)"
+    assert shown("Loose <b>text</b>\n\nand more") == "p(Loose b(text))p(and more)"
+    assert shown("<p>a<br/>b <em>c</em> <del>d</del> <code>e < f</code></p>") == "p(abr;b i(c) s(d) c(e < f))"
+    assert shown("<blockquote>a</blockquote>") == "quote(p(a))"
+    assert shown("<p>as shown [1], 2 < 3 and {name}</p>") == "p(as shown cite1;, 2 < 3 and {name})"
+    assert shown("<p>{\"a \"}{/* no */}{'b'} &lt; c</p>") == "p(a b &lt; c)"
+}
+
+test "JSX: lists and tables" {
+    assert shown("<ul>\n  <li>a</li>\n  <li done>b</li>\n  <li done={false}>c</li>\n</ul>") == "ul(li(a)li2(b)li1(c))"
+    assert shown("<ol start={3}><li>a<ul><li>b</li></ul></li><li><p>c</p></li></ol>") == "ol7(li(aul(li(b)))li(p(c)))"
+    assert shown("<ul><li>a<li>b</ul>c") == "ul(li(a)li(b))p(c)"
+    assert shown("<table><thead><tr><th>a</th><th align=\"right\">b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>") ==
+        "table(row1(cell(a)cell3(b))row(cell(1)cell(2)))"
+    assert shown("<table><tr><th>a</th></tr><tr><th>b</th></tr></table>") == "table(row1(cell(a))row(cell(b)))"
+}
+
+test "JSX: links and code" {
+    assert shown("<a href=\"https://x.y\">a <b>b</b></a>") == "p(a<https://x.y>(a b(b)))"
+    assert shown("<p>See https://x.y/a.</p>") == "p(See a<https://x.y/a>(https://x.y/a).)"
+    assert shown("<img src=\"https://x.y/p.png\" alt=\"pic\" />") == "p(a<https://x.y/p.png>(pic))"
+    assert shown("<CodeBlock language=\"ts\">{`a </p> {b}`}</CodeBlock><p>c</p>") == "code3<ts>(a </p> {b})p(c)"
+    assert shown("<pre><code className=\"language-js\">let a\n  b</code></pre>c") == "code3<js>(let a/  b)p(c)"
+    assert shown("<CodeBlock>{`a = `b`;`}</CodeBlock>") == "code3<>(a = `b`;)"
+    assert shown("<code>{\"a\": 1}</code>") == "p(c({\"a\": 1}))"
+}
+
+test "JSX: components" {
+    assert shown("<Chart data={[{ a: \"}\" }]} title=\"T\" wide />") == "<Chart>(2<data>([{ a: \"}\" }])1<title>(T)<wide>())"
+    assert shown("<p>Now <Badge>new</Badge> here</p>") == "p(Now <Badge>(new) here)"
+    assert shown("Look:\n<Card><p>a</p>\n<ul><li>b</li></ul></Card>\nEnd") == "p(Look:)<Card>(p(a)ul(li(b)))p(End)"
+}
+
+test "JSX: half-finished text looks finished" {
+    assert arriving("<p>a <str") == "p(a )"
+    assert arriving("<p>a <strong>bo") == "p(a b(bo))"
+    assert arriving("<p>a &am") == "p(a )"
+    assert arriving("<p>as shown [1") == "p(as shown )"
+    assert arriving("<p>a</p><Chart data={[1, 2") == "p(a)"
+    assert arriving("<CodeBlock language=\"js\">{`x\\") == "code2<js>(x)"
+    assert arriving("<CodeBlock>{`x`") == "code2<>(x)"
+    assert arriving("<pre>x</pr") == "code2<>(x)"
+    assert arriving("<ul><li>a</li><li>b <co") == "ul(li(a)li(b ))"
+    assert shown("if a <b and c then") == "p(if a <b and c then)"
+    assert shown("<p>cut <Chart data={[1") == "p(cut )"
+}
+
+const TAGS: [str; 48] = [
+    "word", " ", " ", "\n", "\n", "\n\n", "<p>", "</p>", "<strong>", "</strong>", "<em>", "</em>", "<h2>", "</h2>",
+    "<ul>", "</ul>", "<ol start={2}>", "</ol>", "<li>", "</li>", "<li done>", "<blockquote>", "</blockquote>", "<table>", "</table>",
+    "<thead>", "</thead>", "<tr>", "</tr>", "<td>", "<th align=\"right\">", "<br />", "<hr/>", "<Chart data={[1]} />", "<Card title=\"a\">", "</Card>",
+    "<code>", "</code>", "<pre>", "</pre>", "{`", "`}", "{\"x\"}", "&amp;", "[1]", "<a href=\"https://a.b\">", "</a>", "😀",
+]
+
+fn listed(ops: [Op]) -> str {
+    let out = std.bytes.Bytes.new()
+    for o in ops {
+        out.push_str(name_of(o.kind)); out.push_u64(o.kind.to_u64()); out.push_str(":"); out.push_u64(o.value.to_u64())
+        out.push_str(" "); out.push_u64(o.start.to_u64()); out.push_str("-"); out.push_u64(o.end.to_u64()); out.push_str(" / ")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "JSX: every way to cut a text gives the same result" (seed: u64, mut random: std.Tape) {
+    for _ in 0..20 {
+        let text = std.bytes.Bytes.new()
+        for _ in 0..1 + random.pick(30) { text.push_str(TAGS[random.pick(48)]) }
+        let once = Doc.new(true, b"")
+        once.push(text.view_of(), true)
+        let kept: Vec<Op> = []
+        let d = Doc.new(true, b"")
+        let at: u64 = 0
+        let bytes = text.view_of()
+        while at < bytes.len() {
+            let to = std.num.min(at + 1 + random.pick(6), bytes.len())
+            while to < bytes.len() && width(bytes[to]) == 0 { to += 1 }
+            d.push(bytes[at..to], false)
+            collect(mut kept, d)
+            at = to
+        }
+        d.push(b"", true)
+        collect(mut kept, d)
+        let seen = listed(kept)
+        let right = listed(once.sink.ops)
+        let source = std.text.from_utf8_lossy(text.view_of())
+        assert "${source}: ${seen}" == "${source}: ${right}"
+    }
+}
+
+test "hostile JSX stays fast" {
+    for piece in ["<", "<a ", "<b>", "{`", "{\"", "{", "<A b={", "<A b=\"", "&", "</b>", "<code>", "{/*", "<li>", "<table>", "[1"] {
+        let text = std.bytes.Bytes.new()
+        while text.len() < 20_000 { text.push_str(piece) }
+        let d = Doc.new(true, b"")
+        d.push(text.view_of(), false)
+        d.push(b"", true)
+        assert d.base == text.len()
+    }
+}
+
+test "hostile components stay fast" {
+    for piece in ["<Card>", "<Card>\n", "<Card a={", "<Card a={\n", "<Card a=\"\n", "<Card ", "x <Card>", "</Card>", "<Card/>"] {
+        let text = std.bytes.Bytes.new()
+        while text.len() < 20_000 { text.push_str(piece) }
+        let d = Doc.new(false, b"Card")
+        d.push(text.view_of(), false)
+        d.push(b"", true)
+        assert d.sink.ops.len() > 0
+    }
+}
+
+test "hostile text stays fast" {
+    for piece in ["[", "**a ", "*a **b ", "`", "``` ", "> ", "- ", "[a](", "|a", "_a", "![", "<"] {
+        let text = std.bytes.Bytes.new()
+        while text.len() < 20_000 { text.push_str(piece) }
+        let d = Doc.new(false, b"")
+        d.push(text.view_of(), false)
+        d.push(b"", true)
+        assert d.sink.ops.len() > 0
+    }
+}
+
+test "code colours" {
+    let t = tokens("let é = \"a\" // b", "ts")?
+    assert t[0] == 1 && t[1] == 0 && t[2] == 3
+    let n = t.len()
+    assert t[n - 3] == 3 && t[n - 2] == 12 && t[n - 1] == 16
+}
+
+test "line changes" {
+    let c = changes("a\nlet x = 1\nb\n", "a\nlet x = 2\nb\nc\n")
+    assert c.len() == 25
+    assert c[5] == 1 && c[6] == 2 && c[8] == 2 && c[9] == 11
+    assert c[10] == 2 && c[12] == 2
+    assert c[20] == 2 && c[22] == 4
+    assert changes("", "").len() == 0
+}
+
+test "line changes without a last line break" {
+    assert changes("a", "a b").len() == 10
+    assert changes("a\n", "a").len() == 10
+    assert changes("", "a").len() == 5
+}

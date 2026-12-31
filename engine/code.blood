@@ -1,0 +1,68 @@
+/// Code colours and line changes. Blood's own `syntax` and `diff` packages do the work.
+namespace engine
+
+/// The colour group of a token, or 0 for plain text.
+fn colour(tone: syntax.Tone) -> u32 {
+    match tone {
+        .Keyword => 1,
+        .StringLit => 2,
+        .Comment => 3,
+        .Number => 4,
+        .Type => 5,
+        .Function => 6,
+        .Property => 7,
+        .Constant => 8,
+        .Addition => 9,
+        .Deletion => 10,
+        .Info => 11,
+        .Plain | .Space | .Parameter | .Variable | .Operator | .Punctuation => 0,
+    }
+}
+
+/// Three numbers for each coloured token: colour, start, end.
+pub fn tokens(code: [u8], language: str) -> Vec<u32> fails { std.Malformed } {
+    let out: Vec<u32> = []
+    let lexer = syntax.start(language)
+    let units = Units { at: 0, unit: 0 }
+    let spans: Vec<syntax.Span> = []
+    for line in lines_of(code, 0) {
+        spans.clear()
+        syntax.lex_line(mut lexer, std.text.from_utf8_slice(code[line.from..line.to])?, mut spans)
+        for s in spans {
+            let c = colour(s.tone)
+            if c == 0 || s.end <= s.start { continue }
+            out.push(c)
+            out.push(units.find(code, line.from + s.start))
+            out.push(units.find(code, line.from + s.end))
+        }
+    }
+    out
+}
+
+/// Five numbers for each line: kind (0 same, 1 removed, 2 added), old line number, new line
+/// number, start and end. The positions are in `b` for added lines and in `a` for the others.
+pub fn changes(a: [u8], b: [u8]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let old = lines_of(a, 0)
+    let new = lines_of(b, 0)
+    let in_a = Units { at: 0, unit: 0 }
+    let in_b = Units { at: 0, unit: 0 }
+    for e in diff.diff_lines(a, b) {
+        for i in 0..std.num.max(e.a_len, e.b_len) {
+            match e.op {
+                .Equal => row(0, e.a_start + i + 1, e.b_start + i + 1, a, old[e.a_start + i], mut in_a, mut out),
+                .Delete => row(1, e.a_start + i + 1, 0, a, old[e.a_start + i], mut in_a, mut out),
+                .Insert => row(2, 0, e.b_start + i + 1, b, new[e.b_start + i], mut in_b, mut out),
+            }
+        }
+    }
+    out
+}
+
+fn row(kind: u32, old: u64, new: u64, t: [u8], line: Line, mut units: Units, mut out: Vec<u32>) {
+    out.push(kind)
+    out.push(old.to_u32())
+    out.push(new.to_u32())
+    out.push(units.find(t, line.from))
+    out.push(units.find(t, line.to))
+}

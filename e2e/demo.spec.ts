@@ -1,0 +1,66 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, type Page, test } from '@playwright/test'
+
+/** The rules of WCAG 2.2, A and AA, that a tool can check. Colours are part of them. */
+async function accessible(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`)).toEqual([])
+}
+
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
+
+/** Puts the keyboard on a button without a mouse and presses it. */
+async function press(page: Page, name: string | RegExp) {
+  const button = page.getByRole('button', { name }).last()
+  await expect(button).toBeVisible({ timeout: 20_000 })
+  await button.focus()
+  await expect(button).toBeFocused()
+  // An approval ignores a press that comes right after it appears.
+  await page.waitForTimeout(500)
+  await page.keyboard.press('Enter')
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(colorScheme, () => {
+    test.use({ colorScheme })
+
+    test('the whole conversation works with the keyboard and stays accessible', async ({ page }) => {
+      const problems: string[] = []
+      page.on('pageerror', error => problems.push(error.message))
+      page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
+      await page.goto('/')
+      await accessible(page)
+
+      await press(page, 'Ask the AI why')
+      await expect(page.getByText('Change src/export.ts?')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByRole('table')).toBeVisible()
+      await accessible(page)
+
+      await press(page, 'Change file')
+      await press(page, /^Try again/)
+      await press(page, 'Continue the answer')
+      await expect(page.getByText('Change test/export.test.ts?')).toBeVisible({ timeout: 20_000 })
+      await press(page, 'Change file')
+      await expect(page.getByRole('button', { name: 'New answer' }).or(page.getByRole('button', { name: /again/i })).last()).toBeVisible({ timeout: 20_000 })
+      await accessible(page)
+      expect(await fits(page)).toBe(true)
+      expect(problems).toEqual([])
+    })
+  })
+}
+
+test('still fits when it is as narrow as at 400 % zoom', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/')
+  await press(page, 'Ask the AI why')
+  await expect(page.getByText('Change src/export.ts?')).toBeVisible({ timeout: 20_000 })
+  expect(await fits(page)).toBe(true)
+  await accessible(page)
+})
+
+test('stops with the stop button and says so', async ({ page }) => {
+  await page.goto('/')
+  await press(page, 'Ask the AI why')
+  await page.getByRole('button', { name: /Stop/ }).click()
+  await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(0)
+})

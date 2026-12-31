@@ -1,0 +1,733 @@
+/// Answers written as JSX: tags such as `<p>` and `<strong>`, and the page's own components.
+/// Nothing is ever run. Values in braces are passed on as text, and `src/engine/jsx.ts` reads
+/// them as plain data.
+namespace engine
+
+/// Tags nested deeper than this are left out. Their text is still shown.
+const DEEPEST_TAG: u64 = 40
+
+// Tags without an op of their own.
+/// Shows only what is inside, such as `<span>`.
+const PLAIN: u32 = 100
+/// The same, on lines of its own, such as `<div>`.
+const FLOW: u32 = 101
+const IMAGE: u32 = 102
+const HEAD: u32 = 103
+const BODY: u32 = 104
+const HEADER_CELL: u32 = 105
+
+/// An element that is not closed yet. `own` says that text opened it and not a tag.
+@derive(Copy)
+pub struct Open { kind: u32, op: u64, name: Line, own: bool }
+
+/// `form`: 0 a name without a value, 1 a text in quotes, 2 a value in braces.
+@derive(Copy)
+pub struct Attribute { name: Line, value: Line, form: u32 }
+
+pub const NOT_A_TAG: u32 = 0
+pub const WHOLE: u32 = 1
+pub const CUT: u32 = 2
+/// Not finished, and it reads like a sentence: `a <b and c`.
+const WORDS: u32 = 3
+
+@derive(Copy)
+pub struct Tag { status: u32, closing: bool, alone: bool, name: Line, after: u64 }
+
+/// `{"text"}`. `status` is `NOT_A_TAG`, `WHOLE` or `CUT`.
+@derive(Copy)
+struct Quoted { status: u32, from: u64, to: u64, after: u64 }
+
+fn is_letter(c: u8) -> bool { std.text.is_ascii_alnum(c) && !is_digit(c) }
+
+fn is_name(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' || c == '-' || c == '.' || c == ':' || c == '$' }
+
+fn is_quote(c: u8) -> bool { c == '"' || c == '\'' || c == '`' }
+
+fn same(t: [u8], part: Line, name: [u8]) -> bool {
+    part.to - part.from == name.len() && std.bytes.starts_with(t[part.from..part.to], name)
+}
+
+fn skip_blank(t: [u8], from: u64) -> u64 {
+    let i = from
+    while i < t.len() && is_blank(t[i]) { i += 1 }
+    i
+}
+
+/// The position behind the text that starts with a quote at `at`, or 0 without an end.
+fn past_quotes(t: [u8], at: u64) -> u64 {
+    let i = at + 1
+    while i < t.len() {
+        if t[i] == '\\' { i += 2; continue }
+        if t[i] == t[at] { return i + 1 }
+        i += 1
+    }
+    0
+}
+
+/// The position behind the `}` that belongs to the `{` at `at`, or 0 without an end.
+fn past_braces(t: [u8], at: u64) -> u64 {
+    let open: u64 = 0
+    let i = at
+    while i < t.len() {
+        let c = t[i]
+        if is_quote(c) {
+            i = past_quotes(t, i)
+            if i == 0 { return 0 }
+            continue
+        }
+        if c == '{' { open += 1 }
+        if c == '}' {
+            open -= 1
+            if open == 0 { return i + 1 }
+        }
+        i += 1
+    }
+    0
+}
+
+/// Reads the tag at `at`, where a `<` stands.
+pub fn read_tag(t: [u8], at: u64, mut attributes: Vec<Attribute>) -> Tag {
+    attributes.clear()
+    let to = t.len()
+    let i = at + 1
+    let tag = Tag { status: CUT, closing: i < to && t[i] == '/', alone: false, name: Line { from: i, to: i }, after: to }
+    if tag.closing { i += 1 }
+    if i >= to { return tag }
+    if !is_letter(t[i]) && t[i] != '>' { return Tag { status: NOT_A_TAG, ..tag } }
+    let from = i
+    while i < to && is_name(t[i]) { i += 1 }
+    tag.name = Line { from, to: i }
+    let bare: u64 = 0
+    let values = false
+    loop {
+        i = skip_blank(t, i)
+        if i >= to { break }
+        let c = t[i]
+        if c == '>' { return Tag { status: WHOLE, after: i + 1, ..tag } }
+        if c == '/' {
+            if i + 1 >= to { break }
+            if t[i + 1] == '>' { return Tag { status: WHOLE, alone: true, after: i + 2, ..tag } }
+        }
+        if i == tag.name.to { return Tag { status: NOT_A_TAG, ..tag } }
+        // `{...rest}` names something that does not exist here.
+        if c == '{' {
+            i = past_braces(t, i)
+            if i == 0 { break }
+            continue
+        }
+        if !is_letter(c) && c != '_' { return Tag { status: NOT_A_TAG, ..tag } }
+        let start = i
+        while i < to && is_name(t[i]) { i += 1 }
+        let name = Line { from: start, to: i }
+        if i >= to || t[i] != '=' {
+            bare += 1
+            attributes.push(Attribute { name, value: name, form: 0 })
+            continue
+        }
+        values = true
+        i += 1
+        if i >= to { break }
+        if t[i] == '"' || t[i] == '\'' {
+            let end = std.bytes.find_byte(t, i + 1, to, t[i])
+            if end >= to { break }
+            attributes.push(Attribute { name, value: Line { from: i + 1, to: end }, form: 1 })
+            i = end + 1
+        } else if t[i] == '{' {
+            let end = past_braces(t, i)
+            if end == 0 { break }
+            attributes.push(Attribute { name, value: trimmed(t, i + 1, end - 1), form: 2 })
+            i = end
+        } else { return Tag { status: NOT_A_TAG, ..tag } }
+    }
+    if bare > 1 && !values { tag.status = WORDS }
+    tag
+}
+
+/// Reads `{"text"}` at `at`. A text that is still arriving counts up to its last letter.
+fn read_quoted(t: [u8], at: u64, live: bool) -> Quoted {
+    let to = t.len()
+    let none = Quoted { status: NOT_A_TAG, from: to, to, after: to }
+    let i = skip_blank(t, at + 1)
+    if i >= to { return if live { Quoted { status: CUT, ..none } } else { none } }
+    let quote = t[i]
+    if !is_quote(quote) { return none }
+    let from = i + 1
+    i = from
+    while i < to {
+        if t[i] == '\\' { i += 2; continue }
+        if t[i] == '\n' && quote != '`' { return none }
+        if t[i] == quote {
+            let next = skip_blank(t, i + 1)
+            if next >= to { return Quoted { status: CUT, from, to: i, after: to } }
+            if t[next] == '}' { return Quoted { status: WHOLE, from, to: i, after: next + 1 } }
+            // Code often holds such quotes itself, and nobody escaped them.
+            if quote != '`' { return none }
+        }
+        i += 1
+    }
+    if quote != '`' && !live { return none }
+    // Half of an escape such as `\n` waits for its other half.
+    Quoted { status: CUT, from, to: if i > to { to - 1 } else { to }, after: to }
+}
+
+/// The position behind `&amp;`, 0 for something else, or 1 when its end is still missing.
+fn past_entity(t: [u8], at: u64) -> u64 {
+    let i = at + 1
+    while i < t.len() && i < at + 12 && (std.text.is_ascii_alnum(t[i]) || t[i] == '#') { i += 1 }
+    if i >= t.len() { return 1 }
+    if t[i] == ';' && i > at + 1 { i + 1 } else { 0 }
+}
+
+/// The position of the closing tag `</name`, or the end of the text.
+fn find_end(t: [u8], from: u64, name: [u8]) -> u64 {
+    let to = t.len()
+    let i = from
+    while i < to {
+        i = std.bytes.find_byte(t, i, to, '<')
+        if i + 1 < to && t[i + 1] == '/' && std.bytes.starts_with(t[i + 2..to], name) { return i }
+        i += 1
+    }
+    to
+}
+
+fn kind_of(t: [u8], name: Line) -> u32 {
+    let n = name.to - name.from
+    if n == 0 { return FLOW }
+    let c = t[name.from]
+    if c >= 'A' && c <= 'Z' { return if same(t, name, b"CodeBlock") { CODE_BLOCK } else { COMPONENT } }
+    if n == 1 {
+        return if c == 'p' { PARAGRAPH } else if c == 'b' { STRONG } else if c == 'i' { EMPHASIS }
+            else if c == 's' { STRUCK } else if c == 'a' { LINK } else { PLAIN }
+    }
+    if n == 2 {
+        let d = t[name.from + 1]
+        if c == 'h' && d >= '1' && d <= '6' { return HEADING }
+        if c == 'h' && d == 'r' { return RULE }
+        if c == 'b' && d == 'r' { return BREAK }
+        if c == 'e' && d == 'm' { return EMPHASIS }
+        if c == 'u' && d == 'l' { return BULLETS }
+        if c == 'o' && d == 'l' { return NUMBERS }
+        if c == 'l' && d == 'i' { return ITEM }
+        if c == 't' && d == 'r' { return ROW }
+        if c == 't' && d == 'd' { return CELL }
+        if c == 't' && d == 'h' { return HEADER_CELL }
+        return PLAIN
+    }
+    if same(t, name, b"strong") { return STRONG }
+    if same(t, name, b"code") || same(t, name, b"kbd") { return CODE }
+    if same(t, name, b"pre") { return CODE_BLOCK }
+    if same(t, name, b"del") { return STRUCK }
+    if same(t, name, b"blockquote") { return QUOTE }
+    if same(t, name, b"table") { return TABLE }
+    if same(t, name, b"thead") { return HEAD }
+    if same(t, name, b"tbody") || same(t, name, b"tfoot") { return BODY }
+    if same(t, name, b"img") { return IMAGE }
+    if same(t, name, b"div") || same(t, name, b"section") || same(t, name, b"article") || same(t, name, b"main")
+        || same(t, name, b"header") || same(t, name, b"footer") || same(t, name, b"figure") { return FLOW }
+    PLAIN
+}
+
+/// Elements that hold only words.
+fn is_inline(kind: u32) -> bool {
+    kind == PARAGRAPH || kind == HEADING || kind == STRONG || kind == EMPHASIS || kind == STRUCK || kind == LINK
+}
+
+fn find(t: [u8], attributes: [Attribute], name: [u8]) -> Option<Attribute> {
+    for a in attributes { if same(t, a.name, name) { return .Some(a) } }
+    .None
+}
+
+/// The text of an attribute, also when it is written as `{"text"}`.
+fn text_of(t: [u8], a: Attribute) -> Line {
+    let v = a.value
+    if a.form == 2 && v.to >= v.from + 2 && is_quote(t[v.from]) { Line { from: v.from + 1, to: v.to - 1 } } else { v }
+}
+
+/// The language in `language="ts"` or `className="language-ts"`.
+fn language_of(t: [u8], attributes: [Attribute]) -> Line {
+    if find(t, attributes, b"language") is .Some(a) { return text_of(t, a) }
+    if find(t, attributes, b"lang") is .Some(a) { return text_of(t, a) }
+    if find(t, attributes, b"className") is .Some(a) {
+        let v = text_of(t, a)
+        if std.bytes.starts_with(t[v.from..v.to], b"language-") { return Line { from: v.from + 9, to: v.to } }
+    }
+    Line { from: 0, to: 0 }
+}
+
+fn Sink.top(s: Sink) -> u32 { if s.open.is_empty() { 0 } else { s.open[s.open.len() - 1].kind } }
+
+/// Whether the newest open element is a paragraph that no tag opened.
+fn Sink.in_loose_text(s: Sink) -> bool {
+    !s.open.is_empty() && s.open[s.open.len() - 1].own && s.top() == PARAGRAPH
+}
+
+/// Starts a top-level block if nothing is open.
+fn Sink.begin(mut s: Sink, at: u64) { if s.open.is_empty() { s.put(BLOCK, 0, at, 0) } }
+
+/// The other half of `begin`. Nothing behind `after` can change this block.
+fn Sink.end_block(mut s: Sink, after: u64) { if s.open.is_empty() { s.close(); s.keep = after } }
+
+fn Sink.start(mut s: Sink, kind: u32, value: u32, name: Line, at: u64, own: bool) {
+    s.begin(at)
+    s.open.push(Open { kind, op: s.ops.len(), name, own })
+    s.put(kind, value, name.from, name.to)
+}
+
+/// Closes the newest open element.
+fn Sink.finish(mut s: Sink, t: [u8], after: u64) {
+    let n = s.ops.len()
+    let last = s.ops[n - 1]
+    // A line end in front of a closing tag is only layout.
+    if last.kind == TEXT && last.end == last.start + 1 && t[last.start.to_u64()] == '\n' { s.ops.truncate(n - 1) }
+    s.closed = s.top()
+    s.open.truncate(s.open.len() - 1)
+    s.close()
+    s.end_block(after)
+}
+
+/// Lists and tables hold only items and cells. This opens the one that is missing.
+fn Sink.room(mut s: Sink, at: u64) {
+    let none = Line { from: 0, to: 0 }
+    if s.top() == BULLETS || s.top() == NUMBERS { s.start(ITEM, 0, none, at, true) }
+    if s.top() == TABLE { s.start(ROW, 0, none, at, true) }
+    if s.top() == ROW { s.start(CELL, 0, none, at, true) }
+}
+
+/// Makes sure that words can stand here.
+fn Sink.sentence(mut s: Sink, at: u64) {
+    s.room(at)
+    if s.top() == 0 || s.top() == QUOTE { s.start(PARAGRAPH, 0, Line { from: 0, to: 0 }, at, true) }
+}
+
+/// Ends the sentence in front of something that stands on its own.
+fn Sink.leave(mut s: Sink, t: [u8], at: u64) { while is_inline(s.top()) { s.finish(t, at) } }
+
+/// Closes elements until the newest one is `one` or `other`. False if there is none here.
+fn Sink.back_to(mut s: Sink, t: [u8], one: u32, other: u32, at: u64) -> bool {
+    let n = s.open.len()
+    while n > 0 {
+        let k = s.open[n - 1].kind
+        if k == one || k == other {
+            while s.open.len() > n { s.finish(t, at) }
+            return true
+        }
+        if k == COMPONENT || k == QUOTE || (k == CELL && one == BULLETS) { return false }
+        n -= 1
+    }
+    false
+}
+
+fn Sink.within(s: Sink, kind: u32) -> bool {
+    for o in s.open { if o.kind == kind { return true } }
+    false
+}
+
+fn Sink.closing_tag(mut s: Sink, t: [u8], tag: Tag, kind: u32) {
+    if kind == FLOW && s.in_loose_text() { s.finish(t, tag.after) }
+    if kind == HEAD && s.back_to(t, TABLE, TABLE, tag.after) { s.ops[s.open[s.open.len() - 1].op].value = 0 }
+    let want = if kind == HEADER_CELL { CELL } else { kind }
+    let n = s.open.len()
+    while n > 0 {
+        let o = s.open[n - 1]
+        let list = (want == BULLETS || want == NUMBERS) && (o.kind == BULLETS || o.kind == NUMBERS)
+        if list || (o.kind == want && (want != COMPONENT || same(t, tag.name, t[o.name.from..o.name.to]))) {
+            while s.open.len() >= n { s.finish(t, tag.after) }
+            return
+        }
+        n -= 1
+    }
+}
+
+/// Text where only `&amp;` and its like have a meaning.
+fn Sink.plain(mut s: Sink, t: [u8], from: u64, to: u64) {
+    let run = from
+    let i = from
+    while i < to {
+        i = std.bytes.find_byte(t, i, to, '&')
+        if i >= to { break }
+        let end = past_entity(t, i)
+        if end > 1 && end <= to {
+            s.text(run, i)
+            s.put(ENTITY, 0, i, end)
+            i = end
+            run = end
+        } else { i += 1 }
+    }
+    s.text(run, to)
+}
+
+/// What stands inside a code tag. Returns the position of its closing tag.
+fn Sink.raw(mut s: Sink, t: [u8], from: u64, name: [u8]) -> u64 {
+    let first = skip_blank(t, from)
+    if first < t.len() && t[first] == '{' {
+        let q = read_quoted(t, first, s.live)
+        if q.status != NOT_A_TAG {
+            s.put(QUOTED, 0, q.from, q.to)
+            return find_end(t, q.after, name)
+        }
+    }
+    let end = find_end(t, from, name)
+    let stop = end
+    if end == t.len() && s.live {
+        // Part of the closing tag may be here already.
+        let at = end
+        while at > from && end - at < name.len() + 2 {
+            at -= 1
+            if t[at] == '<' && (at + 1 == end || (t[at + 1] == '/' && std.bytes.starts_with(name, t[at + 2..end]))) { stop = at }
+        }
+    }
+    s.plain(t, from, stop)
+    end
+}
+
+/// Reads a whole code block. Returns the position behind it.
+fn Sink.code_block(mut s: Sink, t: [u8], at: u64, tag: Tag, attributes: [Attribute]) -> u64 {
+    s.leave(t, at)
+    s.room(at)
+    let language = language_of(t, attributes)
+    let body = tag.after
+    let name = tag.name
+    if t[tag.name.from] == 'p' {
+        let next = skip_blank(t, body)
+        if next < t.len() && t[next] == '<' {
+            let more: Vec<Attribute> = []
+            let inner = read_tag(t, next, mut more)
+            if inner.status == CUT && s.live { return t.len() }
+            if inner.status == WHOLE && !inner.closing && kind_of(t, inner.name) == CODE {
+                name = inner.name
+                body = inner.after
+                if language.to == 0 { language = language_of(t, more) }
+            }
+        }
+    }
+    s.begin(at)
+    let opener = s.ops.len()
+    s.put(CODE_BLOCK, 2, language.from, language.to)
+    let end = tag.after
+    let closed = true
+    if tag.alone {
+        if find(t, attributes, b"code") is .Some(a) {
+            let v = text_of(t, a)
+            s.put(if a.form == 2 { QUOTED } else { TEXT }, 0, v.from, v.to)
+        }
+    } else {
+        let shut = std.bytes.find_byte(t, s.raw(t, body, t[name.from..name.to]), t.len(), '>')
+        closed = shut < t.len()
+        end = if closed { shut + 1 } else { shut }
+    }
+    if closed { s.ops[opener].value = 3 }
+    s.close()
+    s.closed = CODE_BLOCK
+    if s.open.is_empty() {
+        s.close()
+        if closed { s.keep = end }
+    }
+    end
+}
+
+/// Reads an opening tag. Returns the position behind it, or behind the whole element for code.
+fn Sink.opening_tag(mut s: Sink, t: [u8], at: u64, tag: Tag, attributes: [Attribute]) -> u64 {
+    let kind = kind_of(t, tag.name)
+    let none = Line { from: 0, to: 0 }
+    if kind == CODE_BLOCK { return s.code_block(t, at, tag, attributes) }
+    if kind == PLAIN { return tag.after }
+    if kind == FLOW { s.leave(t, at); return tag.after }
+    if kind == HEAD || kind == BODY {
+        if s.back_to(t, TABLE, TABLE, at) { s.ops[s.open[s.open.len() - 1].op].value = if kind == HEAD { 1 } else { 0 } }
+        return tag.after
+    }
+    if kind == RULE {
+        s.leave(t, at)
+        s.room(at)
+        s.begin(at)
+        s.put(RULE, 0, 0, 0)
+        s.closed = RULE
+        s.end_block(tag.after)
+        return tag.after
+    }
+    if kind == BREAK || kind == CODE || kind == IMAGE {
+        s.sentence(at)
+        if kind == BREAK { s.put(BREAK, 0, 0, 0); return tag.after }
+        if kind == IMAGE {
+            // A picture becomes a link, so that an answer can't load anything by itself.
+            let .Some(source) = find(t, attributes, b"src") else { return tag.after }
+            let url = text_of(t, source)
+            let words = if find(t, attributes, b"alt") is .Some(alt) { text_of(t, alt) } else { url }
+            if words.from >= words.to { words = url }
+            s.put(LINK, 1, url.from, url.to)
+            s.plain(t, words.from, words.to)
+            s.close()
+            s.closed = LINK
+            return tag.after
+        }
+        if tag.alone { return tag.after }
+        s.put(CODE, 0, 0, 0)
+        let end = s.raw(t, tag.after, t[tag.name.from..tag.name.to])
+        s.close()
+        s.closed = CODE
+        return std.num.min(std.bytes.find_byte(t, end, t.len(), '>') + 1, t.len())
+    }
+    if s.open.len() >= DEEPEST_TAG { return tag.after }
+
+    if kind == STRONG || kind == EMPHASIS || kind == STRUCK {
+        s.sentence(at)
+        s.start(kind, 0, none, at, false)
+    } else if kind == LINK {
+        if s.back_to(t, LINK, LINK, at) { s.finish(t, at) }
+        s.sentence(at)
+        let url = if find(t, attributes, b"href") is .Some(a) { text_of(t, a) } else { none }
+        s.start(LINK, 1, url, at, false)
+    } else if kind == COMPONENT {
+        // On a line of its own it is a block. In the middle of a sentence it belongs to the sentence.
+        let i = at
+        while i > 0 && is_blank(t[i - 1]) && t[i - 1] != '\n' { i -= 1 }
+        if s.in_loose_text() && i > 0 && t[i - 1] == '\n' { s.finish(t, at) }
+        s.room(at)
+        s.start(COMPONENT, 0, tag.name, at, false)
+        s.props(attributes)
+    } else if kind == ITEM {
+        if !s.back_to(t, BULLETS, NUMBERS, at) { s.leave(t, at); return tag.after }
+        let task: u32 = 0
+        if find(t, attributes, b"done") is .Some(a) { task = if a.form > 0 && !same(t, text_of(t, a), b"true") { 1 } else { 2 } }
+        s.start(ITEM, task, none, at, false)
+    } else if kind == ROW {
+        if !s.back_to(t, TABLE, TABLE, at) { s.leave(t, at); return tag.after }
+        s.start(ROW, s.ops[s.open[s.open.len() - 1].op].value, none, at, false)
+    } else if kind == CELL || kind == HEADER_CELL {
+        if !s.back_to(t, ROW, ROW, at) {
+            if !s.back_to(t, TABLE, TABLE, at) { s.leave(t, at); return tag.after }
+            s.start(ROW, 0, none, at, true)
+        }
+        let row = s.open[s.open.len() - 1].op
+        // The first row is the head of the table when its cells say so.
+        if kind == HEADER_CELL && s.open.len() > 1 && row == s.open[s.open.len() - 2].op + 1 { s.ops[row].value = 1 }
+        let side: u32 = 0
+        if find(t, attributes, b"align") is .Some(a) {
+            let v = text_of(t, a)
+            side = if same(t, v, b"left") { 1 } else if same(t, v, b"center") { 2 } else if same(t, v, b"right") { 3 } else { 0 }
+        }
+        s.start(CELL, side, none, at, false)
+    } else {
+        s.leave(t, at)
+        s.room(at)
+        let value: u32 = 0
+        if kind == HEADING { value = (t[tag.name.from + 1] - '0').to_u32() }
+        if kind == NUMBERS {
+            value = 2
+            if find(t, attributes, b"start") is .Some(a) {
+                let v = text_of(t, a)
+                let n: u32 = 0
+                let i = v.from
+                while i < v.to && i < v.from + 9 && is_digit(t[i]) { n = n * 10 + (t[i] - '0').to_u32(); i += 1 }
+                if i > v.from { value = n * 2 }
+            }
+        }
+        if kind == PARAGRAPH && s.top() == ITEM && s.open.len() > 1 {
+            // Items with paragraphs get space between them.
+            let list = s.open[s.open.len() - 2].op
+            s.ops[list].value = s.ops[list].value | 1
+        }
+        s.start(kind, value, none, at, false)
+    }
+    if tag.alone { s.finish(t, tag.after) }
+    tag.after
+}
+
+pub fn Sink.props(mut s: Sink, attributes: [Attribute]) {
+    for a in attributes {
+        s.put(PROP, a.form, a.name.from, a.name.to)
+        if a.form > 0 { s.text(a.value.from, a.value.to) }
+        s.close()
+        s.closed = PROP
+    }
+}
+
+/// Whether one of the page's components starts at `at` in a Markdown text.
+pub fn Sink.meets_component(s: Sink, t: [u8], at: u64, to: u64) -> bool {
+    if s.names.is_empty() || at + 1 >= to || t[at] != '<' || !is_letter(t[at + 1]) { return false }
+    let end = at + 1
+    while end < to && is_name(t[end]) { end += 1 }
+    let n = end - at - 1
+    let i: u64 = 0
+    while i + n + 1 < s.names.len() {
+        if s.names[i] == ' ' && s.names[i + n + 1] == ' ' && std.bytes.starts_with(s.names[i + 1..s.names.len()], t[at + 1..end]) { return true }
+        i += 1
+    }
+    false
+}
+
+/// Whether the text ends in what may become the name of a component, such as `<Cha`.
+pub fn Sink.half_name(s: Sink, t: [u8], at: u64) -> bool {
+    if !s.live || s.names.is_empty() || t[at] != '<' { return false }
+    let i = at + 1
+    while i < t.len() && is_name(t[i]) { i += 1 }
+    i >= t.len()
+}
+
+/// The place of the closing tag that belongs to the opening tag `tag`, or `to`.
+pub fn close_tag(t: [u8], tag: Tag, to: u64) -> u64 {
+    let name = t[tag.name.from..tag.name.to]
+    let open: u64 = 1
+    let i = tag.after
+    while i < to {
+        i = std.bytes.find_byte(t, i, to, '<')
+        if i >= to { break }
+        let closing = i + 1 < to && t[i + 1] == '/'
+        let at = if closing { i + 2 } else { i + 1 }
+        let end = at + name.len()
+        if end < to && std.bytes.starts_with(t[at..to], name) && !is_name(t[end]) {
+            if closing {
+                open -= 1
+                if open == 0 { return i }
+            } else {
+                // `<Card />` inside `<Card>` needs no closing tag.
+                let shut = std.bytes.find_byte(t, end, to, '>')
+                if t[shut - 1] != '/' { open += 1 }
+            }
+        }
+        i += 1
+    }
+    to
+}
+
+/// `to` without the start of a closing tag that is still arriving.
+pub fn before_half_tag(t: [u8], from: u64, to: u64, live: bool) -> u64 {
+    if !live || to < t.len() { return to }
+    let i = to
+    while i > from && (is_name(t[i - 1]) || t[i - 1] == '/') { i -= 1 }
+    if i > from && t[i - 1] == '<' { i - 1 } else { to }
+}
+
+/// Whether nothing stands in the newest element yet, or only something with its own lines.
+fn Sink.is_fresh(s: Sink) -> bool {
+    let k = s.ops[s.ops.len() - 1].kind
+    if k == CLOSE { return !is_inline(s.closed) && s.closed != CODE && s.closed != COMPONENT || s.closed == PARAGRAPH || s.closed == HEADING }
+    k != TEXT && k != ENTITY && k != QUOTED && k != CITE
+}
+
+/// Parses `t[from..]`. `keep` in `out` is then the place in front of which nothing can change.
+pub fn jsx(t: [u8], from: u64, mut out: Sink) {
+    let to = t.len()
+    let live = out.live
+    out.open.clear()
+    out.keep = from
+    let attributes: Vec<Attribute> = []
+    let at = from
+    // Start of the plain text that is not written yet.
+    let run = from
+    while at < to {
+        let c = t[at]
+        if is_blank(c) {
+            let next = at
+            let breaks: u64 = 0
+            let last = at
+            while next < to && is_blank(t[next]) {
+                if t[next] == '\n' { breaks += 1; last = next }
+                next += 1
+            }
+            let k = out.top()
+            if k == 0 || k == QUOTE || k == BULLETS || k == NUMBERS || k == TABLE || k == ROW { at = next; run = next; continue }
+            if breaks == 0 && next < to { at = next; continue }
+            out.text(run, at)
+            if breaks > 1 && out.in_loose_text() { out.finish(t, next) }
+            else if next < to && !out.is_fresh() {
+                // A line end counts as a space, but not in front of the end of a sentence.
+                let n = t[next]
+                if n != '.' && n != ',' && n != ';' && n != ':' && n != '!' && n != '?' && n != ')' { out.text(last, last + 1) }
+            }
+            at = next
+            run = next
+        } else if c == '<' {
+            let tag = read_tag(t, at, mut attributes)
+            if tag.status == NOT_A_TAG || (tag.status == WORDS && !live) {
+                out.sentence(at)
+                at = if tag.status == WORDS { to } else { at + 1 }
+                continue
+            }
+            out.text(run, at)
+            if tag.status != WHOLE { run = to; break }
+            if tag.closing {
+                out.closing_tag(t, tag, kind_of(t, tag.name))
+                at = tag.after
+            } else { at = out.opening_tag(t, at, tag, attributes) }
+            run = at
+        } else if c == '{' {
+            if std.bytes.starts_with(t[at..to], b"{/*") {
+                let end = at + 3
+                while end + 1 < to && !(t[end] == '*' && t[end + 1] == '/') { end += 1 }
+                let shut = if end + 1 < to { skip_blank(t, end + 2) } else { to }
+                if shut < to && t[shut] == '}' {
+                    out.text(run, at)
+                    at = shut + 1
+                    run = at
+                    continue
+                }
+                if shut >= to {
+                    out.text(run, at)
+                    run = to
+                    break
+                }
+            }
+            let q = read_quoted(t, at, live)
+            if q.status == NOT_A_TAG { out.sentence(at); at += 1; continue }
+            if q.from < q.to {
+                out.sentence(at)
+                out.text(run, at)
+                out.put(QUOTED, 0, q.from, q.to)
+            } else { out.text(run, at) }
+            at = q.after
+            run = at
+        } else if c == '&' {
+            let end = past_entity(t, at)
+            if end == 1 && live {
+                out.text(run, at)
+                run = to
+                break
+            }
+            out.sentence(at)
+            if end > 1 {
+                out.text(run, at)
+                out.put(ENTITY, 0, at, end)
+                at = end
+                run = at
+            } else { at += 1 }
+        } else if c == '[' && !out.within(LINK) {
+            if read_cite(t, at, to) is .Some(cite) {
+                out.sentence(at)
+                out.text(run, at)
+                out.put(CITE, cite.0, at, cite.1)
+                at = cite.1
+                run = at
+                continue
+            }
+            let digits = at + 1
+            while digits < to && is_digit(t[digits]) { digits += 1 }
+            if live && digits >= to {
+                out.text(run, at)
+                run = to
+                break
+            }
+            out.sentence(at)
+            at += 1
+        } else if c == 'h' && (at == from || !is_word(t[at - 1])) && starts_url(t, at, to) && !out.within(LINK) {
+            let end = end_of_url(t, at, to)
+            out.sentence(at)
+            if end > at + 8 {
+                out.text(run, at)
+                out.put(LINK, 1, at, end)
+                out.plain(t, at, end)
+                out.close()
+                out.closed = LINK
+                run = end
+            }
+            at = std.num.max(end, at + 1)
+        } else {
+            out.sentence(at)
+            at += 1
+        }
+    }
+    out.text(run, to)
+    let keep = out.keep
+    while !out.open.is_empty() { out.finish(t, to) }
+    out.keep = if live { keep } else { to }
+}
