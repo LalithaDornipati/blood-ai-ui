@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `renderMath` draws formulas in `$…$`, `$$…$$`, `\(…\)` and `\[…\]` with a renderer of your choice.
+- `expressions` works out `{…}` in Markdown: sums, comparisons, `a ? b : c` and `map` over a list, also with your
+  components in it. It is read, never run.
+
 ## [0.1.1] - 2026-12-31
 
 ### Fixed

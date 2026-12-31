@@ -96,7 +96,7 @@ export function readData(source: string): Data {
 }
 
 /** Names with a special meaning in React. An AI must not set them. */
-const FORBIDDEN = /^(?:dangerouslySetInnerHTML|innerHTML|srcDoc|ref|key|children|is|__proto__|on[A-Z].*)$/
+export const FORBIDDEN = /^(?:dangerouslySetInnerHTML|innerHTML|srcDoc|ref|key|children|is|__proto__|on[A-Z].*)$/
 
 /** Adds one prop, or leaves it out if it is not plain data. `form`: 0 no value, 1 a text, 2 in braces. */
 export function addProp(props: Record<string, Data>, name: string, form: number, source: string): void {

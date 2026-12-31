@@ -36,7 +36,7 @@
 
   & *, & *::before, & *::after { box-sizing: border-box; }
   & button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
-  & :is(button, a, summary, pre, .ai-table, .ai-outcome, .ai-row-line):focus-visible, &:focus-visible { outline: 2px solid var(--ai-accent-ink); outline-offset: 2px; }
+  & :is(button, a, summary, pre, .ai-table, .ai-math, .ai-outcome, .ai-row-line):focus-visible, &:focus-visible { outline: 2px solid var(--ai-accent-ink); outline-offset: 2px; }
   & [aria-disabled="true"] { cursor: default; opacity: 0.55; }
   & a { color: var(--ai-accent-ink); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
   & a:hover { text-decoration-thickness: 2px; }
@@ -123,6 +123,8 @@
   & hr { border: 0; border-top: 1px solid var(--ai-line); margin-block: 1.5em; }
   & :not(pre) > code { font-family: var(--ai-mono); font-size: 0.88em; padding: 0.12em 0.35em; border-radius: 0.3em; background: var(--ai-shade); }
   & .ai-table { overflow-x: auto; }
+  /* A formula on its own. It scrolls when it is wider than the answer. */
+  & .ai-math { display: block; margin-block: 0 0.9em; padding-block: 0.2em; overflow: auto hidden; text-align: center; }
   & table { border-collapse: collapse; min-width: 50%; font-variant-numeric: tabular-nums; }
   & :is(th, td) { padding: 0.45em 1.2em 0.45em 0; text-align: start; vertical-align: top; border-bottom: 1px solid var(--ai-line); overflow-wrap: normal; }
   & th { font-weight: 600; border-bottom-color: var(--ai-edge); }

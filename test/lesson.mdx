@@ -1,0 +1,523 @@
+# How Artificial Intelligence Actually Learns
+
+Artificial intelligence learns by identifying **patterns**, measuring
+*errors*, and progressively adjusting its internal parameters [1].
+
+<Callout type="info" title="The fundamental idea">
+  Imagine teaching a child to recognize a cat.
+
+  - Show an image.
+  - Ask for a prediction.
+  - Correct the mistake.
+  - Repeat thousands of times.
+
+  Neural networks follow a mathematically similar process.
+</Callout>
+
+## 1. The architecture of intelligence
+
+<Mermaid
+  chart={`
+    flowchart TD
+      A[Raw Data] --> B[Preprocessing]
+      B --> C[Neural Network]
+      C --> D[Prediction]
+      D --> E{Correct?}
+      E -->|Yes| F[Store Results]
+      E -->|No| G[Calculate Loss]
+      G --> H[Backpropagation]
+      H --> C
+  `}
+/>
+
+### Neural network components
+
+| Component | Purpose | Complexity | Trainable |
+|:----------|:--------|-----------:|:---------:|
+| Input layer | Receives data | Low | ❌ |
+| Hidden layers | Extracts features | High | ✅ |
+| Attention | Identifies relationships | Very high | ✅ |
+| Output layer | Generates predictions | Medium | ✅ |
+
+<AccordionGroup>
+  <Accordion title="What is a neuron?" defaultOpen={true}>
+    A neuron takes multiple inputs and produces a single output.
+
+    $$
+    y = \sigma\left(\sum_{i=1}^{n} w_i x_i + b\right)
+    $$
+
+    Where:
+
+    - $x_i$ represents input features.
+    - $w_i$ represents learned weights.
+    - $b$ represents bias.
+    - $\sigma$ represents an activation function.
+
+    <Callout type="tip">
+      A single neuron is simple. Billions of interconnected neurons
+      can represent extraordinarily complex relationships.
+    </Callout>
+  </Accordion>
+
+  <Accordion title="What is backpropagation?">
+    Backpropagation calculates gradients using the chain rule.
+
+    $$
+    \frac{\partial L}{\partial w}
+    =
+    \frac{\partial L}{\partial y}
+    \cdot
+    \frac{\partial y}{\partial z}
+    \cdot
+    \frac{\partial z}{\partial w}
+    $$
+
+    <Details summary="Show implementation">
+      ```python
+      def update_weight(weight, gradient, learning_rate):
+          return weight - learning_rate * gradient
+      ```
+    </Details>
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## 2. Training performance
+
+The following metrics represent a simulated training experiment.
+
+<Grid columns={3}>
+  <MetricCard
+    title="Accuracy"
+    value="97.84%"
+    change={4.21}
+    trend="up"
+    sparkline={[62, 71, 79, 85, 91, 94, 97.84]}
+  />
+
+  <MetricCard
+    title="Training Loss"
+    value="0.042"
+    change={-18.4}
+    trend="down"
+    sparkline={[1.8, 1.2, 0.8, 0.4, 0.2, 0.09, 0.042]}
+  />
+
+  <MetricCard
+    title="Parameters"
+    value="7B"
+    description="Trainable model parameters"
+  />
+</Grid>
+
+<Tabs defaultValue="accuracy">
+  <Tab value="accuracy" label="Accuracy">
+    <Chart
+      type="line"
+      height={320}
+      data={[
+        { epoch: 1, training: 62, validation: 59 },
+        { epoch: 2, training: 71, validation: 68 },
+        { epoch: 3, training: 79, validation: 75 },
+        { epoch: 4, training: 85, validation: 82 },
+        { epoch: 5, training: 91, validation: 87 },
+        { epoch: 6, training: 94, validation: 90 },
+        { epoch: 7, training: 97.84, validation: 93.2 }
+      ]}
+      xAxis="epoch"
+      series={[
+        {
+          key: "training",
+          label: "Training Accuracy",
+          color: "#2563EB"
+        },
+        {
+          key: "validation",
+          label: "Validation Accuracy",
+          color: "#10B981"
+        }
+      ]}
+      options={{
+        animated: true,
+        showLegend: true,
+        showGrid: true,
+        tooltip: {
+          enabled: true,
+          suffix: "%"
+        }
+      }}
+    />
+  </Tab>
+
+  <Tab value="loss" label="Loss">
+    <Chart
+      type="area"
+      data={[
+        { epoch: 1, loss: 1.8 },
+        { epoch: 2, loss: 1.2 },
+        { epoch: 3, loss: 0.8 },
+        { epoch: 4, loss: 0.4 },
+        { epoch: 5, loss: 0.2 },
+        { epoch: 6, loss: 0.09 },
+        { epoch: 7, loss: 0.042 }
+      ]}
+      xAxis="epoch"
+      series={[
+        { key: "loss", color: "#F97316" }
+      ]}
+    />
+  </Tab>
+
+  <Tab value="raw" label="Raw JSON">
+    ```json
+    {
+      "experiment": "experiment-042",
+      "model": {
+        "architecture": "transformer",
+        "parameters": 7000000000,
+        "precision": "bfloat16"
+      },
+      "metrics": {
+        "accuracy": 0.9784,
+        "validation_accuracy": 0.932,
+        "loss": 0.042
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## 3. Understanding attention
+
+The mathematical foundation of scaled dot-product attention is:
+
+$$
+\operatorname{Attention}(Q,K,V)
+=
+\operatorname{softmax}
+\left(
+\frac{QK^{T}}{\sqrt{d_k}}
+\right)V
+$$
+
+<DefinitionList>
+  <Definition term="Query (Q)">
+    What information am I looking for?
+  </Definition>
+
+  <Definition term="Key (K)">
+    What information does each token represent?
+  </Definition>
+
+  <Definition term="Value (V)">
+    What information should be retrieved?
+  </Definition>
+</DefinitionList>
+
+<InteractiveMatrix
+  labels={["The", "cat", "sat", "on", "the", "mat"]}
+  values={[
+    [0.60, 0.20, 0.05, 0.05, 0.05, 0.05],
+    [0.10, 0.55, 0.20, 0.05, 0.05, 0.05],
+    [0.05, 0.45, 0.25, 0.10, 0.05, 0.10],
+    [0.05, 0.10, 0.20, 0.30, 0.10, 0.25],
+    [0.10, 0.05, 0.05, 0.10, 0.30, 0.40],
+    [0.05, 0.25, 0.20, 0.10, 0.10, 0.30]
+  ]}
+  colorScale={["#EFF6FF", "#2563EB", "#172554"]}
+  showValues={true}
+/>
+
+> **Interesting observation**
+>
+> In this illustrative attention matrix, the token **"sat"**
+> assigns its highest attention weight to **"cat"**.
+>
+> This demonstrates how contextual relationships can emerge.
+>
+> > Attention weights alone do not fully explain model reasoning.
+
+---
+
+## 4. Implementation
+
+<CodeGroup>
+  <CodeTab language="python" title="Python">
+    ```python
+    import torch
+    import torch.nn.functional as F
+
+    def attention(query, key, value):
+        dimension = query.size(-1)
+
+        scores = torch.matmul(
+            query,
+            key.transpose(-2, -1)
+        ) / (dimension ** 0.5)
+
+        weights = F.softmax(scores, dim=-1)
+
+        return torch.matmul(weights, value)
+    ```
+  </CodeTab>
+
+  <CodeTab language="typescript" title="TypeScript">
+    ```typescript
+    interface Prediction<T> {
+      label: T;
+      confidence: number;
+      metadata?: Record<string, unknown>;
+    }
+
+    function getBestPrediction<T>(
+      predictions: Prediction<T>[]
+    ): Prediction<T> | undefined {
+      return [...predictions].sort(
+        (a, b) => b.confidence - a.confidence
+      )[0];
+    }
+    ```
+  </CodeTab>
+
+  <CodeTab language="sql" title="SQL">
+    ```sql
+    SELECT
+        model_name,
+        COUNT(*) AS total_predictions,
+        AVG(confidence) AS average_confidence,
+        SUM(
+            CASE WHEN prediction = actual
+            THEN 1 ELSE 0 END
+        ) * 100.0 / COUNT(*) AS accuracy
+    FROM predictions
+    GROUP BY model_name
+    ORDER BY accuracy DESC;
+    ```
+  </CodeTab>
+</CodeGroup>
+
+---
+
+## 5. Interactive knowledge assessment
+
+<Quiz
+  id="attention-quiz-01"
+  question="Why do we divide attention scores by the square root of the key dimension?"
+  options={[
+    "To reduce the number of parameters",
+    "To prevent excessively large attention scores",
+    "To increase the vocabulary size",
+    "To eliminate the need for backpropagation"
+  ]}
+  answer={1}
+  explanation="Scaling helps prevent softmax saturation as the key dimension increases."
+  difficulty="advanced"
+/>
+
+<MultiSelectQuiz
+  question="Which techniques can help reduce overfitting?"
+  options={[
+    { id: "a", text: "Dropout" },
+    { id: "b", text: "Early stopping" },
+    { id: "c", text: "Data augmentation" },
+    { id: "d", text: "Memorizing training examples" }
+  ]}
+  answers={["a", "b", "c"]}
+/>
+
+<Slider
+  label="Learning rate"
+  min={0.0001}
+  max={0.1}
+  step={0.0001}
+  defaultValue={0.001}
+  logarithmic={true}
+/>
+
+---
+
+## 6. Dynamic expressions
+
+The model contains **{(7_000_000_000).toLocaleString("en-US")} parameters**.
+
+Estimated raw weight memory at 16-bit precision:
+
+**{(7_000_000_000 * 2 / 1e9).toFixed(2)} GB**
+
+{0.9784 > 0.95 ? (
+  <Badge variant="success">
+    Accuracy threshold achieved
+  </Badge>
+) : (
+  <Badge variant="warning">
+    Additional training required
+  </Badge>
+)}
+
+{[
+  { name: "Data ingestion", progress: 100 },
+  { name: "Preprocessing", progress: 100 },
+  { name: "Training", progress: 87 },
+  { name: "Evaluation", progress: 42 },
+  { name: "Deployment", progress: 0 }
+].map((stage, index) => (
+  <ProgressBar
+    key={index}
+    label={stage.name}
+    value={stage.progress}
+    max={100}
+    status={
+      stage.progress === 100
+        ? "complete"
+        : stage.progress > 0
+          ? "running"
+          : "pending"
+    }
+  />
+))}
+
+---
+
+## 7. Deeply nested components
+
+<Card title="Production readiness">
+  <Stack gap={16}>
+    <Alert severity="warning">
+      Validation is incomplete.
+
+      <AccordionGroup>
+        <Accordion title="View outstanding requirements">
+          <Tabs defaultValue="security">
+            <Tab value="security" label="Security">
+              - [x] Authentication configured
+              - [x] Secrets removed from source code
+              - [ ] Authorization testing
+              - [ ] Independent security review
+
+              <Callout type="danger">
+                Deployment remains blocked.
+
+                <Details summary="View policy details">
+                  ```yaml
+                  deployment:
+                    environment: production
+                    approval_required: true
+                    checks:
+                      security: pending
+                      evaluation: pending
+                      rollback: configured
+                  ```
+                </Details>
+              </Callout>
+            </Tab>
+
+            <Tab value="cost" label="Cost">
+              <MetricCard
+                title="Estimated monthly cost"
+                value="€1,842.50"
+                description="Illustrative estimate"
+              />
+            </Tab>
+          </Tabs>
+        </Accordion>
+      </AccordionGroup>
+    </Alert>
+  </Stack>
+</Card>
+
+---
+
+## 8. Streaming edge cases
+
+### Special characters
+
+- Unicode → 日本語 • తెలుగు • العربية • 한국어
+- Emoji → 🚀 🧠 ⚡ 👨‍💻 🏳️‍🌈
+- Currency → €1,299.99 · ₹85,000 · £450
+- Escaped Markdown → \*\*Not bold\*\*
+- Inline JSX as text → `<Component value={42} />`
+- Nested formatting → **Bold with *italic and `inline code`***
+- Mathematical comparison → $a < b$ and $x \geq y$
+- Strikethrough → ~~Deprecated implementation~~
+- Escaped pipe → `a | b`
+
+### Nested lists
+
+1. Data preparation
+   - Collection
+     - Structured data
+       - CSV
+       - JSON
+       - Parquet
+     - Unstructured data
+       - Images
+       - Documents
+   - Validation
+     - Schema validation
+     - Missing-value detection
+2. Model training
+   1. Initialize weights
+   2. Execute forward pass
+   3. Calculate loss
+   4. Update parameters
+
+### Mixed inline components
+
+The current model is <Badge variant="success">Healthy</Badge>,
+with a latency of <InlineMetric value={142} unit="ms" />
+and an availability of **99.95%**.
+
+<Citation
+  id="ref-1"
+  title="Attention Is All You Need"
+  authors={["Vaswani et al."]}
+  year={2017}
+  url="https://arxiv.org/abs/1706.03762"
+/>
+
+### Code containing MDX syntax
+
+```jsx
+const example = "<Quiz question=\"What is AI?\" />";
+
+function Example() {
+  return (
+    <div>
+      <strong>{`Dynamic value: ${42}`}</strong>
+    </div>
+  );
+}
+```
+
+---
+
+## 9. Final summary
+
+<Summary
+  title="Key takeaways"
+  items={[
+    {
+      title: "Learning",
+      description: "Parameters improve through optimization.",
+      icon: "brain"
+    },
+    {
+      title: "Attention",
+      description: "Tokens exchange contextual information.",
+      icon: "network"
+    },
+    {
+      title: "Evaluation",
+      description: "Performance requires independent verification.",
+      icon: "check-circle"
+    }
+  ]}
+/>
+
+**References**
+
+[1] Vaswani et al. — [Attention Is All You Need](https://arxiv.org/abs/1706.03762), 2017.
