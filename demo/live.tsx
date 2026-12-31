@@ -1,111 +1,83 @@
 import '@fontsource-variable/hanken-grotesk'
 import '../src/styles.css'
 import './demo.css'
-import { StrictMode, useEffect, useRef, useState } from 'react'
+import { StrictMode, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ErrorNotice, loadEngine, MessageActions, PromptBox, StreamingAnswer, Thinking, useFollow, UserMessage } from '../src/index.ts'
-import { type Format, lines, type Moment, type Problem, type Question, type Service, type Turn } from './wire.ts'
+import { type Answer, Assistant, loadEngine, PromptBox, type ToolPart, useChat, useFollow, UserMessage } from '../src/index.ts'
+import type { Decision, Format, Question, Said, Service } from './wire.ts'
 import { parts } from './parts.tsx'
-
-interface Exchange {
-  id: number
-  question: string
-  format: Format
-  thinking?: 'now' | 'over'
-  thoughts: string
-  answer: string
-  pieces: number
-  state: 'waiting' | 'writing' | 'done' | 'stopped' | 'failed'
-  end?: { why: string; model: string; tokens: number }
-  problem?: { kind: Problem; message: string; wait?: number }
-}
 
 loadEngine().catch(() => { /* The page still works with plain text. */ })
 
 const EXAMPLES = [
-  'Compare SQLite, PostgreSQL and DuckDB in a table. Then show how to open a SQLite file in Python.',
+  'How do I make an SSH key on a Mac? Step by step.',
+  'Show me a patch that fixes this line of src/sum.js: for (let i = 0; i <= list.length; i++)',
   'Explain time zones to me and quiz me on them.',
-  'Give me a packing list for a rainy weekend, with open tasks and sub-points.',
 ]
+/** Only Claude has the tools of the café. */
+const WITH_TOOLS = ['Which month was the best for the café? Show me all of them in a table.', 'Raise the price of the flat white to 4.20 euros.']
+
+const post = (path: string, body: Question | Decision, signal?: AbortSignal) =>
+  fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(signal && { signal }) })
+
+const textOf = (answer: Answer) => answer.parts.flatMap(p => (p.type === 'text' ? [p.text] : [])).join('\n\n')
+
+const euros = new Intl.NumberFormat('en', { style: 'currency', currency: 'EUR' })
+
+/** Without this, the page shows the name and the input of the tool as they are. */
+function approval(tool: ToolPart) {
+  if (tool.name !== 'set_price') return undefined
+  const { product, price_eur } = tool.input as { product: string; price_eur: number }
+  return { title: `Change the price of “${product}”?`, facts: [{ label: 'New price', value: euros.format(price_eur) }], allowLabel: 'Change price' }
+}
+
+async function onDecide(tool: ToolPart, allowed: boolean) {
+  const answer = await post('/api/decide', { id: tool.approval!.id, allowed })
+  if (!answer.ok) throw new Error(`The server answered with ${answer.status}.`)
+}
 
 function Chat() {
-  const [talk, setTalk] = useState<Exchange[]>([])
   const [service, setService] = useState<Service>('claude')
   const [format, setFormat] = useState<Format>('markdown')
-  const run = useRef<AbortController>(undefined)
-  const next = useRef(1)
+  const formats = useRef<Format[]>([])
   const { box, content, following, follow } = useFollow({ show: 'question' })
-  const busy = talk.some(e => e.state === 'waiting' || e.state === 'writing')
-  useEffect(() => () => run.current?.abort(), [])
-
-  async function send(question: string, before = talk) {
-    const id = next.current++
-    const change = (to: (now: Exchange) => Exchange) => setTalk(all => all.map(e => (e.id === id ? to(e) : e)))
-    const over = (now: Exchange): Exchange => (now.thinking ? { ...now, thinking: 'over' } : now)
-    setTalk([...before, { id, question, format, thoughts: '', answer: '', pieces: 0, state: 'waiting' }])
-    follow()
-    const control = new AbortController()
-    run.current = control
-    const turns: Turn[] = before.filter(e => e.answer).flatMap(e => [{ role: 'user', text: e.question }, { role: 'assistant', text: e.answer }])
-    try {
-      const response = await fetch('/api/ask', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        signal: control.signal,
-        body: JSON.stringify({ service, format, turns: [...turns, { role: 'user', text: question }] } satisfies Question),
-      })
-      if (!response.ok) throw new Error(String(response.status))
-      let ended = false
-      for await (const line of lines(response.body!)) {
-        const moment = JSON.parse(line) as Moment
-        if ('thought' in moment) change(now => ({ ...now, thinking: 'now', thoughts: now.thoughts + moment.thought }))
-        if ('text' in moment) change(now => ({ ...over(now), state: 'writing', answer: now.answer + moment.text, pieces: now.pieces + 1 }))
-        if ('end' in moment) { ended = true; change(now => ({ ...over(now), state: 'done', end: { why: moment.end, model: moment.model, tokens: moment.tokens } })) }
-        if ('problem' in moment) { ended = true; change(now => ({ ...over(now), state: 'failed', problem: { kind: now.answer ? 'interrupted' : moment.problem, message: moment.message, ...(moment.wait && { wait: moment.wait }) } })) }
-      }
-      if (!ended) throw new Error('The answer has no end.')
-    } catch {
-      if (control.signal.aborted) change(now => ({ ...over(now), state: 'stopped' }))
-      else change(now => ({ ...over(now), state: 'failed', problem: { kind: now.answer ? 'interrupted' : navigator.onLine ? 'unknown' : 'offline', message: 'The connection dropped.' } }))
-    }
-  }
+  const chat = useChat(({ text, turns, signal }) => {
+    formats.current[turns.length] = format
+    const before = turns.filter(t => textOf(t.answer)).flatMap((t): Said[] => [{ role: 'user', text: t.question }, { role: 'assistant', text: textOf(t.answer) }])
+    return post('/api/ask', { service, format, turns: [...before, { role: 'user', text }] }, signal)
+  })
+  const send = (text: string, at?: number) => { void chat.send(text, at); follow() }
 
   return (
     <>
       <div className="scroll" ref={box}>
         <div className="talk" ref={content} role="log" aria-label="Chat" aria-live="off">
-          {talk.length === 0 && (
+          {chat.turns.length === 0 && (
             <div className="start small">
               <h2>Ask a real AI.</h2>
-              <p>Every answer comes live from the AI you pick below.</p>
-              <div className="examples">{EXAMPLES.map(text => <button key={text} type="button" className="ask-next" onClick={() => send(text)}>{text}</button>)}</div>
+              <p>Every answer comes live from the AI you pick below.{service === 'claude' && ' Claude also has tools for an invented café.'}</p>
+              <div className="examples">
+                {[...(service === 'claude' ? WITH_TOOLS : []), ...EXAMPLES].map(text => <button key={text} type="button" className="ask-next" onClick={() => send(text)}>{text}</button>)}
+              </div>
             </div>
           )}
-          {talk.flatMap((e, i) => [
-            <UserMessage key={`${e.id}-question`} text={e.question} {...(!busy && { editNote: 'This message and everything after it is replaced.', onEdit: (text: string) => { void send(text, talk.slice(0, i)) } })} />,
-            <div key={e.id} className="reply">
-              {(e.thinking || e.state === 'waiting') && (
-                <Thinking active={e.thinking === 'now' || e.state === 'waiting'}>{e.thoughts && <p>{e.thoughts}</p>}</Thinking>
-              )}
-              {e.answer && <StreamingAnswer text={e.answer} format={e.format} components={parts} streaming={e.state === 'writing'} />}
-              {e.state === 'stopped' && <p className="stopped">You stopped the answer here.</p>}
-              {e.end?.why === 'max_tokens' && <p className="stopped">The answer is cut off, because it reached the longest length.</p>}
-              {e.end?.why === 'refusal' && <p className="stopped">The AI did not want to answer this.</p>}
-              {e.problem && (
-                <ErrorNotice
-                  problem={e.problem.kind} {...(['unknown', 'limit'].includes(e.problem.kind) && { children: e.problem.message })} {...(e.problem.wait && { retryIn: e.problem.wait })}
-                  {...(!busy && { onRetry: () => { void send(e.question, talk.slice(0, i)) } })}
-                />
-              )}
-              {e.state === 'done' && <MessageActions text={e.answer} {...(!busy && i === talk.length - 1 && { onRetry: () => { void send(e.question, talk.slice(0, i)) } })} />}
-              {e.end && <p className="facts">{e.end.model}, {e.end.tokens} tokens in {e.pieces} pieces</p>}
+          {chat.turns.flatMap(({ id, question, answer }, i) => [
+            <UserMessage key={`${id}-question`} text={question} {...(!chat.busy && { editNote: 'This message and everything after it is replaced.', onEdit: (text: string) => send(text, i) })} />,
+            <div key={id} className="reply">
+              <Assistant
+                answer={answer} format={formats.current[i] ?? 'markdown'} components={parts} approval={approval} onDecide={onDecide}
+                {...(!chat.busy && i === chat.turns.length - 1 && { onRetry: () => send(question, i) })}
+              />
+              {/* This page runs on your own computer, so it can say what the service said. */}
+              {answer.problem?.message && <p className="facts">{answer.problem.message}</p>}
+              {answer.model && answer.state !== 'writing' && <p className="facts">{answer.model}</p>}
             </div>,
           ])}
         </div>
       </div>
       <div className="write">
         {!following && <button type="button" className="to-end" onClick={follow}>Go to the newest</button>}
-        <PromptBox busy={busy} onSend={({ text }) => { void send(text) }} onStop={() => run.current?.abort()} />
+        <PromptBox busy={chat.busy} onSend={({ text }) => send(text)} onStop={chat.stop} />
         <div className="note pick">
           <label>AI <select value={service} onChange={e => setService(e.target.value as Service)}>
             <option value="claude">Claude, over the internet</option><option value="local">Molmo 3, on this computer</option>

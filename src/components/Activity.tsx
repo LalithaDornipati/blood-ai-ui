@@ -156,7 +156,7 @@ export function ToolGroup({ calls, label, duration, className }: ToolGroupProps)
 
 const PROBLEMS = {
   offline: ['You are offline', 'Nothing was sent. Connect to the internet and try again.'],
-  interrupted: ['The answer stopped early', 'The connection dropped. Everything that arrived is still here.'],
+  interrupted: ['The answer stopped early', 'The connection or the AI service dropped out. Everything that arrived is still here.'],
   busy: ['The AI service is busy', 'Your message was not answered. Try again in a moment.'],
   limit: ['You have reached your limit', 'Your message was not answered.'],
   tooLong: ['This chat is too long', 'Start a new chat, or send a shorter message.'],
