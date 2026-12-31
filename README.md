@@ -182,4 +182,4 @@ After a change in `engine/`, run `npm run engine`. It needs Docker and the file 
 
 ## Licence
 
-MIT. The engine contains code from Blood (`BLOOD-LICENSE.txt`). The demo uses the font Hanken Grotesk (`demo/public/OFL.txt`).
+MIT. The engine contains code from Blood (`BLOOD-LICENSE.txt`) and may contain parts of the works that Blood names in `BLOOD-NOTICES.md`. The demo uses the font Hanken Grotesk (`demo/public/OFL.txt`).
