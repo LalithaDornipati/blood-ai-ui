@@ -50,7 +50,7 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 The package is not on npm. Install it from the [newest release](https://github.com/LalithaDornipati/blood-ai-ui/releases/latest):
 
 ```bash
-npm install https://github.com/LalithaDornipati/blood-ai-ui/releases/download/v0.1.0/blood-ai-ui-0.1.0.tgz
+npm install https://github.com/LalithaDornipati/blood-ai-ui/releases/download/v0.1.1/blood-ai-ui-0.1.1.tgz
 ```
 
 [SECURITY.md](SECURITY.md) shows how to check that GitHub built this file from the code here.
