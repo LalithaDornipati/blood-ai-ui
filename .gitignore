@@ -1,0 +1,9 @@
+node_modules/
+dist/
+demo-dist/
+test-results/
+playwright-report/
+.claude/
+.env*
+.DS_Store
+*.tgz
