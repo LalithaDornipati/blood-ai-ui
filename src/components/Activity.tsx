@@ -77,11 +77,13 @@ export function ToolCall(
   const line = (
     <>
       {running ? <Working /> : <Icon name={status === 'done' ? 'check' : 'cross'} />}
-      <span>{title}</span>
-      <span role="status" className="ai-result">
-        {result && status === 'done' ? <><Hidden>Done: </Hidden>{result}</> : SAID[status]}
+      <span className="ai-row-text">
+        <span>{title}</span>
+        <span role="status" className="ai-result">
+          {result && status === 'done' ? <><Hidden>Done: </Hidden>{result}</> : SAID[status]}
+        </span>
+        {time !== undefined && <span className="ai-time" aria-hidden={running || undefined}>{running ? `${time} s` : shortTime(time)}</span>}
       </span>
-      {time !== undefined && <span className="ai-time" aria-hidden={running || undefined}>{running ? `${time} s` : shortTime(time)}</span>}
     </>
   )
   return (
@@ -137,11 +139,13 @@ export function ToolGroup({ calls, label, duration, className }: ToolGroupProps)
     >
       <summary>
         {now ? <Working /> : <Icon name={stuck ? 'cross' : 'check'} />}
-        <span role="status">
-          {now ? `${now.title}${running.length > 1 ? ` and ${running.length - 1} more` : ''}` : label ?? `Used ${calls.length} tools`}
-          {failed > 0 && <span className="ai-count-failed">, {failed} failed</span>}
+        <span className="ai-row-text">
+          <span role="status">
+            {now ? `${now.title}${running.length > 1 ? ` and ${running.length - 1} more` : ''}` : label ?? `Used ${calls.length} tools`}
+            {failed > 0 && <span className="ai-count-failed">, {failed} failed</span>}
+          </span>
+          {!now && time !== undefined && <span className="ai-time">{shortTime(time)}</span>}
         </span>
-        {!now && time !== undefined && <span className="ai-time">{shortTime(time)}</span>}
         <Icon name="open" />
       </summary>
       <div className="ai-row-body">

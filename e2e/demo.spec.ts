@@ -1,6 +1,13 @@
 import { expect, type Page, test } from '@playwright/test'
 import { accessible, fits } from './checks.ts'
 
+/** Everything that sticks out to the side, also inside the chat, where the page itself still fits. Code and tables scroll. */
+const cutOff = (page: Page) => page.evaluate(wide => {
+  return [...document.querySelectorAll('[class*="ai-"] *')]
+    .filter(e => !e.closest('pre, .ai-table, .ai-hidden') && (e.getBoundingClientRect().right > wide + 1 || e.getBoundingClientRect().left < -1))
+    .map(e => `${e.parentElement!.className} > ${e.tagName}: ${e.textContent!.slice(0, 30)}`)
+}, page.viewportSize()!.width)
+
 /** Puts the keyboard on a button without a mouse and presses it. */
 async function press(page: Page, name: string | RegExp) {
   const button = page.getByRole('button', { name }).last()
@@ -48,6 +55,34 @@ test('still fits when it is as narrow as at 400 % zoom', async ({ page }) => {
   await expect(page.getByText('Change src/export.ts?')).toBeVisible({ timeout: 20_000 })
   expect(await fits(page)).toBe(true)
   await accessible(page)
+})
+
+for (const size of ['100%', '200%']) {
+  test(`cuts nothing off on a narrow screen with text at ${size}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/')
+    await page.addStyleTag({ content: `html { font-size: ${size} }` })
+    await press(page, 'Ask the AI why')
+    await expect(page.getByText('Change src/export.ts?')).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Bad answer' }).first().press('Enter')
+    await expect(page.getByText('What was wrong?')).toBeVisible()
+    await page.evaluate(() => { for (const row of document.querySelectorAll('details')) row.open = true })
+    expect(await cutOff(page)).toEqual([])
+  })
+}
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true })
+
+  test('rows that open are as high as buttons', async ({ page }) => {
+    await page.goto('/')
+    test.skip(!await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'This browser can only pretend to have a mouse')
+    await press(page, 'Ask the AI why')
+    await expect(page.getByText('Change src/export.ts?')).toBeVisible({ timeout: 20_000 })
+    const rows = await page.locator('.ai-row summary:visible').evaluateAll(all => all.map(row => row.getBoundingClientRect().height))
+    expect(rows.length).toBeGreaterThan(0)
+    expect(Math.min(...rows)).toBeGreaterThanOrEqual(44)
+  })
 })
 
 test('stops with the stop button and says so', async ({ page }) => {

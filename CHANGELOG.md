@@ -20,6 +20,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `ErrorNotice` says that the connection or the AI service dropped out, because it can be either.
 - The package grew from 171 KB to 193 KB, compressed.
+- In `ToolCall` and `ToolGroup`, the result and the time go below the title when they don't fit next to it.
+
+### Fixed
+
+- `useFollow` keeps following after a decision. It took the disappearing buttons for someone who scrolls up when
+  the next step was just as high, or when the button was pressed with the space key.
+- Rows that open, such as `ToolCall` and `Thinking`, are 44 px high on touch screens, like the buttons.
+- Nothing is cut off in a chat that is only 288 px wide, also with text at 200 %. This was wrong in `MessageActions`,
+  `Approval`, `ToolCall`, `Plan`, `Queue` and `CodeBlock`.
 
 ## [0.1.0] - 2026-12-31
 
