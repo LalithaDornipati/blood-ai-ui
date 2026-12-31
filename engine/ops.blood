@@ -1,0 +1,99 @@
+/// What the parser produces: a flat list of ops that open and close like brackets.
+/// `src/engine/ops.ts` holds the same numbers. Change both together.
+namespace engine
+
+pub const CLOSE: u32 = 0
+/// Text to show, `start..end`.
+pub const TEXT: u32 = 1
+/// One top-level block. `value` is 1 when nothing that arrives later can change it.
+pub const BLOCK: u32 = 2
+pub const PARAGRAPH: u32 = 3
+/// `value` is the level, 1 to 6.
+pub const HEADING: u32 = 4
+/// `start..end` is the language. `value` is 1 when the closing fence is there, plus 2 in JSX,
+/// where a line end behind the opening tag is only layout.
+pub const CODE_BLOCK: u32 = 5
+/// `value` is 1 when the items have space between them.
+pub const BULLETS: u32 = 6
+/// `value` is twice the first number, plus 1 when the items have space between them.
+pub const NUMBERS: u32 = 7
+/// `value`: 0 plain, 1 open task, 2 finished task.
+pub const ITEM: u32 = 8
+pub const QUOTE: u32 = 9
+pub const TABLE: u32 = 10
+/// `value` is 1 for the header row.
+pub const ROW: u32 = 11
+/// `value`: 0 no alignment, 1 left, 2 center, 3 right.
+pub const CELL: u32 = 12
+/// A horizontal line. Has no `CLOSE`.
+pub const RULE: u32 = 13
+pub const STRONG: u32 = 14
+pub const EMPHASIS: u32 = 15
+pub const STRUCK: u32 = 16
+/// Code inside a sentence.
+pub const CODE: u32 = 17
+/// `start..end` is the address. It is not checked here. `value` is 1 when it can hold `&amp;`.
+pub const LINK: u32 = 18
+/// `[3]`: `value` is the number, `start..end` the text. Has no `CLOSE`.
+pub const CITE: u32 = 19
+/// A new line inside a paragraph. Has no `CLOSE`.
+pub const BREAK: u32 = 20
+/// A component of the page. `start..end` is its name. It holds first its `PROP`s
+/// and then its content.
+pub const COMPONENT: u32 = 21
+/// `start..end` is the name, and the `TEXT` inside is the value.
+/// `value`: 0 no value, 1 a text, 2 something in braces.
+pub const PROP: u32 = 22
+/// Only in JSX: a text between quotes in braces, with its escapes. Has no `CLOSE`.
+pub const QUOTED: u32 = 23
+/// Only in JSX: `&amp;` and its like. Has no `CLOSE`.
+pub const ENTITY: u32 = 24
+
+@derive(Copy, Eq, Show)
+pub struct Op { kind: u32, value: u32, start: u32, end: u32 }
+
+/// The state of one parse. `live` means more text may follow, so half-finished formatting is
+/// shown as if it were finished, and lone markers at the very end are left out.
+pub struct Sink {
+    ops: Vec<Op>
+    live: bool
+    /// Where the text ends, without the space after the last word.
+    end: u64
+    /// The components that may stand in Markdown, with a space around each name.
+    names: Vec<u8> = []
+    /// A tag had no end in the whole text, so there is no use in looking for the next one.
+    lost: bool = false
+    // Only for JSX:
+    /// The elements that are not closed yet.
+    open: Vec<Open> = []
+    /// The kind of the last element that was closed.
+    closed: u32 = 0
+    /// Nothing in front of this place can change any more.
+    keep: u64 = 0
+}
+
+pub fn Sink.put(mut s: Sink, kind: u32, value: u32, start: u64, end: u64) {
+    s.ops.push(Op { kind, value, start: start.to_u32(), end: end.to_u32() })
+}
+
+pub fn Sink.text(mut s: Sink, start: u64, end: u64) {
+    if end > start { s.put(TEXT, 0, start, end) }
+}
+
+pub fn Sink.close(mut s: Sink) { s.put(CLOSE, 0, 0, 0) }
+
+pub fn is_blank(c: u8) -> bool { c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+
+pub fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// Letters, digits and every byte of a character outside ASCII.
+pub fn is_word(c: u8) -> bool { c >= 128 || std.text.is_ascii_alnum(c) }
+
+pub fn is_punctuation(c: u8) -> bool { c > 32 && c < 127 && !std.text.is_ascii_alnum(c) }
+
+/// The number of `c` in a row at `at`.
+pub fn run_of(t: [u8], at: u64, to: u64, c: u8) -> u64 {
+    let i = at
+    while i < to && t[i] == c { i += 1 }
+    i - at
+}

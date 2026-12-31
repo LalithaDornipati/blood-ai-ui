@@ -1,0 +1,18 @@
+/// The text engine of blood-ai-ui: streaming JSX and Markdown, code colours and line changes.
+Package {
+    name: "engine"
+    version: "0.1.0"
+    deps: [
+        // `diff` also has a C interface. Blood wants each of its callbacks named here.
+        Dep {
+            name: "diff", source: .Blood, allow_ffi: true,
+            allow_callbacks: [
+                "blood_diff_abi_version", "blood_diff_lines", "blood_diff_patch", "blood_diff_unified",
+                "blood_differ_free", "blood_differ_lines", "blood_differ_new", "blood_differ_unified",
+                "blood_edit_find", "blood_edit_replace",
+            ]
+        },
+        Dep { name: "syntax", source: .Blood },
+    ]
+    ffi: Ffi { symbols: ["doc_*", "code_*"] }
+}

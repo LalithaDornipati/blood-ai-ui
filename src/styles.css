@@ -1,0 +1,324 @@
+/*
+ * blood-ai-ui. Fonts and text size come from your page.
+ * Set your colour once: :root { --ai-accent: #8c1d2b }
+ * Import this file before your own styles, so that yours win.
+ */
+:where(:root) {
+  --ai-accent: #0f6b75;
+
+  --ai-paper: light-dark(#fff, #15191b);
+  --ai-shade: light-dark(#f2f5f5, #1e2427);
+  --ai-ink: light-dark(#1a2022, #e5e9ea);
+  --ai-soft: light-dark(#556064, #a3adb1);
+  --ai-line: light-dark(#d8dfe0, #343c40);
+  --ai-edge: light-dark(#7c888c, #758187);
+  --ai-red: light-dark(#ab231c, #ffa198);
+  --ai-green: light-dark(#1b6638, #86d8a1);
+  --ai-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+/* The accent is made dark enough for white paper and light enough for black. */
+:root {
+  --ai-accent-ink: light-dark(
+    oklch(from var(--ai-accent) min(l, 0.46) c h),
+    oklch(from var(--ai-accent) max(l, 0.8) min(c, 0.11) h)
+  );
+  --ai-accent-wash: color-mix(in oklab, var(--ai-accent-ink) 12%, var(--ai-paper));
+  --ai-on-accent: light-dark(#fff, #101415);
+}
+
+:where(.ai-answer, .ai-row, .ai-approval, .ai-error, .ai-sources, .ai-code, .ai-prompt, .ai-actions, .ai-user, .ai-plan, .ai-queue) {
+  position: relative;
+  box-sizing: border-box;
+  color: var(--ai-ink);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+
+  & *, & *::before, & *::after { box-sizing: border-box; }
+  & button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+  & :is(button, a, summary, pre, .ai-table, .ai-outcome, .ai-row-line):focus-visible, &:focus-visible { outline: 2px solid var(--ai-accent-ink); outline-offset: 2px; }
+  & [aria-disabled="true"] { cursor: default; opacity: 0.55; }
+  & a { color: var(--ai-accent-ink); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+  & a:hover { text-decoration-thickness: 2px; }
+}
+
+.ai-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ai-icon { width: 1.25em; height: 1.25em; flex: none; }
+.ai-time, .ai-site { color: var(--ai-soft); font-variant-numeric: tabular-nums; }
+
+/* Buttons */
+.ai-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.ai-button {
+  display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2.5rem; padding: 0.35rem 1rem;
+  background: var(--ai-paper); border: 1px solid var(--ai-edge); border-radius: 0.6rem; font-weight: 550;
+  &:hover:not([aria-disabled="true"]) { background: var(--ai-shade); }
+}
+.ai-main {
+  background: var(--ai-accent-ink); border-color: transparent; color: var(--ai-on-accent);
+  &:hover:not([aria-disabled="true"]) { background: color-mix(in oklab, var(--ai-accent-ink) 86%, var(--ai-ink)); }
+}
+.ai-danger {
+  background: var(--ai-red);
+  &:hover:not([aria-disabled="true"]) { background: color-mix(in oklab, var(--ai-red) 86%, var(--ai-ink)); }
+}
+.ai-quiet {
+  display: inline-flex; align-items: center; gap: 0.35rem; min-height: 2rem; padding: 0.2rem 0.5rem;
+  background: none; border: 0; border-radius: 0.4rem;
+  &:hover { background: color-mix(in oklab, var(--ai-ink) 9%, transparent); }
+}
+/* Buttons with only a picture, in a row */
+.ai-only-icon { justify-content: center; min-width: 2rem; color: var(--ai-soft); &:hover, &[aria-pressed="true"] { color: var(--ai-ink); } }
+.ai-only-icon[aria-pressed="true"] > .ai-icon { fill: color-mix(in oklab, var(--ai-accent-ink) 30%, transparent); color: var(--ai-accent-ink); }
+.ai-bar { display: flex; flex-wrap: wrap; align-items: center; }
+.ai-versions { display: inline-flex; align-items: center; color: var(--ai-soft); font-size: 0.9em; font-variant-numeric: tabular-nums; }
+.ai-note { color: var(--ai-soft); font-size: 0.93em; }
+
+/* Under an answer */
+.ai-actions {
+  & .ai-actions-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-inline-start: -0.4rem; }
+  & .ai-reasons { position: relative; display: grid; gap: 0.7rem; max-width: 34rem; margin-block-start: 0.5rem; padding: 0.8rem 1rem 1rem; border-radius: 0.8rem; background: var(--ai-shade); }
+  & .ai-reasons p { margin: 0; font-weight: 600; }
+  & .ai-close { position: absolute; inset-block-start: 0.5rem; inset-inline-end: 0.5rem; }
+  & .ai-other { display: flex; gap: 0.6rem; }
+  & input {
+    flex: 1; min-width: 0; min-height: 2.5rem; padding: 0.35rem 0.8rem; font: inherit; font-size: max(1rem, 16px); color: inherit;
+    background: var(--ai-paper); border: 1px solid var(--ai-edge); border-radius: 0.6rem;
+    &::placeholder { color: var(--ai-soft); opacity: 1; }
+    &:focus-visible { outline: 2px solid var(--ai-accent-ink); outline-offset: -1px; }
+  }
+}
+
+/* What the person wrote */
+.ai-user {
+  /* Focus comes here only after sending an edited message. The outline goes around the text. */
+  &:focus-visible { outline: none; }
+  &:focus-visible > .ai-user-text { outline: 2px solid var(--ai-accent-ink); outline-offset: 2px; }
+  display: grid; justify-items: end; gap: 0.15rem; border-radius: 1.1rem;
+  & .ai-user-text { max-width: min(34rem, 88%); padding: 0.7rem 1.1rem; border-radius: 1.1rem 1.1rem 0.3rem 1.1rem; background: var(--ai-accent-wash); white-space: pre-wrap; }
+  & small { display: block; margin-block-start: 0.25rem; color: var(--ai-soft); font-size: 0.9em; }
+  & form { display: grid; gap: 0.6rem; width: min(34rem, 100%); padding: 0.9rem 1.1rem 1.1rem; border: 1.5px solid var(--ai-accent-ink); border-radius: 1.1rem; background: var(--ai-paper); }
+  & form p { margin: 0; }
+  & textarea { width: 100%; max-height: 12lh; padding: 0; resize: none; field-sizing: content; font: inherit; font-size: max(1em, 16px); color: inherit; background: none; border: 0; outline: none; }
+  & [role="alert"] { color: var(--ai-red); }
+}
+
+/* Answer */
+.ai-answer {
+  & > :first-child { margin-block-start: 0; }
+  & > :nth-last-child(2) { margin-block-end: 0; }
+  & :is(p, ul, ol, blockquote, .ai-table, .ai-code) { margin-block: 0 0.9em; }
+  & :is(.ai-h1, .ai-h2, .ai-h3, .ai-h4, .ai-h5, .ai-h6) { margin-block: 1.5em 0.45em; line-height: 1.3; font-weight: 650; text-wrap: balance; }
+  & .ai-h1 { font-size: 1.4em; }
+  & .ai-h2 { font-size: 1.22em; }
+  & .ai-h3 { font-size: 1.08em; }
+  & :is(.ai-h4, .ai-h5, .ai-h6) { font-size: 1em; }
+  & :is(ul, ol) { padding-inline-start: 1.6em; }
+  & li { padding-inline-start: 0.2em; margin-block: 0.25em; }
+  & li > :is(p, ul, ol) { margin-block: 0 0.25em; }
+  & .ai-spaced > li { margin-block: 0.7em; }
+  & li::marker { color: var(--ai-soft); font-variant-numeric: tabular-nums; }
+  & blockquote { margin-inline: 0; padding-inline-start: 1em; border-inline-start: 2px solid var(--ai-edge); color: var(--ai-soft); }
+  & blockquote > :last-child { margin-block-end: 0; }
+  & hr { border: 0; border-top: 1px solid var(--ai-line); margin-block: 1.5em; }
+  & :not(pre) > code { font-family: var(--ai-mono); font-size: 0.88em; padding: 0.12em 0.35em; border-radius: 0.3em; background: var(--ai-shade); }
+  & .ai-table { overflow-x: auto; }
+  & table { border-collapse: collapse; min-width: 50%; font-variant-numeric: tabular-nums; }
+  & :is(th, td) { padding: 0.45em 1.2em 0.45em 0; text-align: start; vertical-align: top; border-bottom: 1px solid var(--ai-line); overflow-wrap: normal; }
+  & th { font-weight: 600; border-bottom-color: var(--ai-edge); }
+}
+.ai-plain { white-space: pre-wrap; }
+.ai-missing { color: var(--ai-soft); font-size: 0.93em; }
+.ai-task {
+  list-style: none; position: relative;
+  &::before { content: ""; position: absolute; inset-inline-start: -1.35em; top: 0.35em; width: 0.9em; height: 0.9em; border: 1.5px solid var(--ai-edge); border-radius: 0.2em; }
+  &.ai-done::before { background: var(--ai-accent-ink); border-color: var(--ai-accent-ink); }
+  &.ai-done::after { content: ""; position: absolute; inset-inline-start: -1.07em; top: 0.42em; width: 0.32em; height: 0.6em; border: solid var(--ai-on-accent); border-width: 0 0.13em 0.13em 0; rotate: 42deg; }
+}
+
+/* Sources */
+.ai-cite {
+  position: relative; min-width: 1.6em; margin-inline: 0.15em; padding: 0 0.35em; vertical-align: 0.18em; line-height: 1.55;
+  border: 0; border-radius: 0.4em; background: var(--ai-accent-wash); color: var(--ai-accent-ink);
+  font-size: 0.74em; font-weight: 650; font-variant-numeric: tabular-nums;
+  /* A larger target than the number itself. */
+  &::after { content: ""; position: absolute; inset: -0.55em -0.3em; }
+  &:hover { background: color-mix(in oklab, var(--ai-accent-ink) 24%, var(--ai-paper)); }
+}
+.ai-source-note {
+  inset: auto; margin: 0; width: max-content; max-width: min(22rem, calc(100vw - 2rem)); padding: 0.8rem 1rem;
+  border: 1px solid var(--ai-edge); border-radius: 0.7rem; background: var(--ai-paper); color: var(--ai-ink);
+  font-size: 0.93rem; font-weight: 400; line-height: 1.5; box-shadow: 0 6px 24px rgb(0 0 0 / 0.16);
+  position-area: block-end span-inline-end; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; margin-block: 0.4rem; margin-inline-end: 1rem;
+  &:popover-open { display: grid; gap: 0.25rem; }
+  & a { font-weight: 600; }
+  & q { margin-block-start: 0.25rem; }
+}
+/* Browsers that can't place a note next to its number show it at the bottom. */
+@supports not (position-area: block-end) {
+  .ai-source-note { inset: auto 1rem 1rem; margin: 0 auto; }
+}
+.ai-sources {
+  font-size: 0.93em;
+  & .ai-sources-title { margin: 0 0 0.2rem; font-weight: 600; }
+  & ol { margin: 0; padding-inline-start: 1.5em; }
+  & li { padding-block: 0.15em; }
+  & li::marker { color: var(--ai-soft); font-variant-numeric: tabular-nums; }
+  & .ai-site { margin-inline-start: 0.35em; }
+}
+
+/* Thinking and tools: quiet rows without a box */
+.ai-row {
+  & :is(summary, .ai-row-line), &:is(div):not(.ai-tool) { display: flex; align-items: center; gap: 0.55rem; min-height: 2rem; color: var(--ai-soft); }
+  & summary { width: fit-content; max-width: 100%; padding-inline-end: 0.35rem; border-radius: 0.4rem; cursor: pointer; list-style: none; }
+  & summary::-webkit-details-marker { display: none; }
+  & summary:hover { color: var(--ai-ink); }
+  & summary > .ai-icon:last-child { width: 1em; height: 1em; transition: rotate 0.15s; }
+  & details[open] > summary > .ai-icon:last-child, &[open] > summary > .ai-icon:last-child { rotate: 90deg; }
+  & > .ai-row-body, & details > .ai-row-body { margin: 0.35rem 0 0.7rem 0.58rem; padding-inline-start: 1.2rem; border-inline-start: 1px solid var(--ai-line); display: grid; gap: 0.7rem; }
+  & .ai-row-body > * { min-width: 0; margin: 0; }
+}
+.ai-tool {
+  & :is(summary, .ai-row-line) > span:nth-of-type(1):not(.ai-working), & .ai-working + span { color: var(--ai-ink); }
+  & .ai-result { overflow-wrap: normal; }
+  &.ai-done > * .ai-icon:first-child { color: var(--ai-green); }
+  &.ai-failed { & > * .ai-icon:first-child, & .ai-result { color: var(--ai-red); } }
+  & .ai-tool-error { display: grid; gap: 0.6rem; justify-items: start; margin: 0 0 0.5rem 1.8rem; & p { margin: 0; } }
+}
+.ai-group {
+  & > summary > span[role="status"] { color: var(--ai-ink); }
+  & > summary > .ai-icon:first-child { color: var(--ai-green); }
+  &.ai-stuck > summary > .ai-icon:first-child, & .ai-count-failed { color: var(--ai-red); }
+  & > .ai-row-body { gap: 0; }
+}
+
+/* Plan and queue */
+.ai-plan {
+  & summary { display: flex; align-items: center; gap: 0.55rem; min-height: 2.5rem; border-radius: 0.4rem; cursor: pointer; list-style: none; }
+  & summary::-webkit-details-marker { display: none; }
+  & summary > .ai-icon { width: 1em; height: 1em; color: var(--ai-soft); transition: rotate 0.15s; }
+  & [open] > summary > .ai-icon { rotate: 90deg; }
+  & .ai-plan-title { font-weight: 600; }
+  & .ai-plan-now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ai-soft); }
+  & [open] .ai-plan-now { visibility: hidden; }
+  & .ai-time { margin-inline-start: auto; white-space: nowrap; }
+  & ol { display: grid; gap: 0.35rem; margin: 0; padding: 0.1rem 0 0.6rem; list-style: none; }
+  & li { display: flex; gap: 0.55rem; }
+  & li > :first-child { margin-block-start: 0.18em; }
+  & li small { display: block; color: var(--ai-soft); font-size: 0.93em; }
+  & .ai-working { height: 1.25em; align-items: center; }
+  & .ai-circle { width: 1.25em; height: 1.25em; flex: none; &::before { content: ""; display: block; width: 0.75em; height: 0.75em; margin: 0.25em; border: 1.5px solid var(--ai-edge); border-radius: 50%; } }
+  & :is(.ai-next, .ai-skipped) { color: var(--ai-soft); }
+  & .ai-skipped > span { text-decoration: line-through; & small { text-decoration: none; display: inline-block; width: 100%; } }
+  & .ai-now > span:last-child { font-weight: 600; & small { font-weight: 400; } }
+  & .ai-done > .ai-icon { color: var(--ai-green); }
+  & .ai-failed > .ai-icon { color: var(--ai-red); }
+}
+.ai-queue {
+  & p { margin: 0; }
+  & ul { margin: 0.2rem 0 0; padding: 0; list-style: none; }
+  & li { display: flex; align-items: center; gap: 0.4rem; border-block-start: 1px solid var(--ai-line); }
+  & .ai-queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & .ai-quiet { flex: none; }
+}
+.ai-working {
+  display: inline-flex; justify-content: center; gap: 3px; width: 1.25em; flex: none;
+  & i { width: 4px; height: 4px; border-radius: 50%; background: var(--ai-accent-ink); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ai-working i { animation: ai-turn 1.2s infinite ease-in-out; }
+  .ai-working i:nth-child(2) { animation-delay: 0.16s; }
+  .ai-working i:nth-child(3) { animation-delay: 0.32s; }
+}
+@keyframes ai-turn { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
+
+/* Approval: the one thing that asks for attention */
+.ai-approval {
+  display: grid; gap: 0.9rem; padding: 1.1rem 1.2rem 1.2rem; border: 1.5px solid var(--ai-accent-ink); border-radius: 1rem; background: var(--ai-paper);
+  & > * { margin: 0; min-width: 0; }
+  & .ai-approval-title { font-size: 1.1em; font-weight: 650; line-height: 1.35; }
+  & dl { display: grid; gap: 0.2rem; }
+  & dl > div { display: grid; grid-template-columns: minmax(6rem, auto) 1fr; gap: 1rem; justify-content: start; }
+  & dt { color: var(--ai-soft); }
+  & dd { margin: 0; }
+  & .ai-outcome { display: flex; align-items: center; gap: 0.5rem; color: var(--ai-soft); border-radius: 0.3rem; }
+  &.ai-decided { border-color: var(--ai-line); border-width: 1px; }
+}
+
+/* Errors */
+.ai-error {
+  display: grid; gap: 0.7rem;
+  & .ai-error-text { display: flex; gap: 0.55rem; }
+  & .ai-error-text > .ai-icon { color: var(--ai-red); margin-block-start: 0.18em; }
+  & p { margin: 0; }
+  & .ai-draft { margin: 0 0 0 1.8rem; padding-inline-start: 0.9rem; border-inline-start: 2px solid var(--ai-edge); color: var(--ai-soft); white-space: pre-wrap; }
+  & .ai-buttons { margin-inline-start: 1.8rem; }
+}
+
+/* Code */
+.ai-code {
+  margin: 0; border: 1px solid var(--ai-line); border-radius: 0.7rem; background: var(--ai-shade); overflow: hidden;
+  & figcaption { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.5rem; padding: 0.2rem 0.5rem 0.2rem 1rem; font-size: 0.875rem; color: var(--ai-soft); }
+  & .ai-code-name { font-weight: 550; color: var(--ai-ink); }
+  & pre { margin: 0; padding: 0.2rem 0 0.8rem; overflow-x: auto; font-family: var(--ai-mono); font-size: 0.85rem; line-height: 1.65; tab-size: 2; overflow-wrap: normal; }
+  & pre:focus-visible { outline-offset: -3px; }
+  & code { display: grid; width: max-content; min-width: 100%; font: inherit; }
+  & .ai-line { display: block; padding-inline: 1rem; white-space: pre; }
+  /* Colours would be too weak on a mark. */
+  & mark, & mark > span { color: var(--ai-ink); }
+  & mark { border-radius: 0.2em; }
+}
+.ai-c-keyword { color: var(--ai-accent-ink); font-weight: 600; }
+.ai-c-string, .ai-c-added { color: var(--ai-green); }
+.ai-c-comment { color: var(--ai-soft); font-style: italic; }
+.ai-c-number, .ai-c-constant { color: light-dark(#87460a, #f1bd7c); }
+.ai-c-type, .ai-c-info { color: light-dark(#27569a, #a2c7ff); }
+.ai-c-function { color: light-dark(#4d4380, #c9bffa); }
+.ai-c-removed { color: var(--ai-red); }
+
+.ai-changes {
+  & .ai-line { display: grid; grid-template-columns: 3.2ch 1.4ch 1fr; gap: 1ch; padding-inline: 0.8rem 1rem; }
+  & .ai-number { text-align: end; color: var(--ai-soft); user-select: none; font-variant-numeric: tabular-nums; }
+  & .ai-sign { user-select: none; font-weight: 700; }
+  & .ai-added { background: color-mix(in oklab, var(--ai-green) 13%, transparent); & .ai-sign { color: var(--ai-green); } & mark { background: color-mix(in oklab, var(--ai-green) 24%, transparent); } }
+  & .ai-removed { background: color-mix(in oklab, var(--ai-red) 11%, transparent); & .ai-sign { color: var(--ai-red); } & mark { background: color-mix(in oklab, var(--ai-red) 22%, transparent); } }
+  & .ai-counts { padding-inline-end: 0.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  & .ai-plus { color: var(--ai-green); }
+  & .ai-minus { color: var(--ai-red); }
+  & .ai-more { display: block; width: 100%; padding: 0.3rem 1rem; text-align: start; background: none; border: 0; border-block: 1px solid var(--ai-line); color: var(--ai-soft); font-family: inherit; &:hover { color: var(--ai-ink); } &:focus-visible { outline-offset: -3px; } }
+}
+
+/* Message box */
+.ai-prompt {
+  position: relative; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0.3rem 0.5rem; padding: 0.55rem;
+  border: 1px solid var(--ai-edge); border-radius: 1.1rem; background: var(--ai-paper);
+  &:focus-within { border-color: var(--ai-accent-ink); box-shadow: 0 0 0 1px var(--ai-accent-ink); }
+  &.ai-over { background: var(--ai-accent-wash); border-style: dashed; }
+  & textarea {
+    width: 100%; min-height: 2.6rem; max-height: 12lh; padding: 0.55rem 0.6rem; resize: none; field-sizing: content;
+    font: inherit; font-size: max(1rem, 16px); line-height: 1.45; color: inherit; background: none; border: 0; outline: none;
+    &::placeholder { color: var(--ai-soft); opacity: 1; }
+  }
+  & .ai-prompt-buttons { display: flex; gap: 0.3rem; }
+  & .ai-round {
+    display: grid; place-items: center; width: 2.6rem; height: 2.6rem; padding: 0; border: 0; border-radius: 0.75rem;
+    &:not(.ai-main) { background: none; }
+    &:hover:not([aria-disabled="true"], .ai-main) { background: var(--ai-shade); }
+  }
+  & .ai-files { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; font-size: 0.9rem; }
+  & .ai-files li { display: flex; align-items: center; gap: 0.4rem; max-width: 100%; padding: 0.15rem 0.2rem 0.15rem 0.6rem; border-radius: 0.6rem; background: var(--ai-shade); }
+  & .ai-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & .ai-problem { grid-column: 1 / -1; margin: 0; padding: 0 0.6rem 0.3rem; color: var(--ai-red); &:empty { display: none; } }
+}
+/* Older browsers can't grow the field by themselves, so it gets three lines there. */
+@supports not (field-sizing: content) { .ai-prompt textarea, .ai-user textarea { min-height: 5.4rem; } }
+
+@media (pointer: coarse) {
+  .ai-button, .ai-row summary, .ai-plan summary, .ai-quiet, .ai-actions input { min-height: 2.75rem; }
+  .ai-prompt .ai-round { width: 2.75rem; height: 2.75rem; }
+  .ai-quiet { min-width: 2.75rem; justify-content: center; }
+}
+@media (forced-colors: active) {
+  .ai-main, .ai-cite, .ai-button { border: 1px solid ButtonText; }
+  .ai-only-icon[aria-pressed="true"] { border: 2px solid Highlight; }
+  .ai-working i, .ai-task.ai-done::before { background: CanvasText; }
+}
