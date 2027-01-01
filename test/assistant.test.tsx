@@ -33,6 +33,14 @@ describe('Assistant', () => {
     expect(screen.queryByText('Thinking')).toBeNull()
   })
 
+  it('draws formulas and works out calculations when asked to', () => {
+    const parts: Answer['parts'] = [{ type: 'text', text: 'With $x^2$ it is {1 + 2}.' }]
+    const { container, rerender } = render(<Assistant answer={answer({ parts })} />)
+    expect(container.querySelector('.ai-answer p')!.textContent).toBe('With $x^2$ it is {1 + 2}.')
+    rerender(<Assistant answer={answer({ parts })} expressions renderMath={({ tex }) => <var>{tex}</var>} />)
+    expect(container.querySelector('.ai-answer p')!.innerHTML).toBe('With <var>x^2</var> it is 3.')
+  })
+
   it('puts tools that follow each other into one line', () => {
     render(<Assistant answer={answer({ parts: [tool({ status: 'done' }), tool({ id: 'u', status: 'done' }), { type: 'text', text: 'x' }, tool({ id: 'v', status: 'done' })] })} />)
     expect(screen.getByText('Used 2 tools')).toBeTruthy()

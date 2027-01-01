@@ -139,7 +139,19 @@ The rest of the answer stays Markdown, also between `<Card>` and `</Card>`. A ta
 
 If your AI writes the whole answer in JSX, such as `<p>Hello <strong>you</strong></p>`, add `format="jsx"`. Some AIs answer in Markdown anyway. An answer without any tag is then read as Markdown.
 
-**Nothing in an answer is ever run.** Props can hold only plain data: texts, numbers, lists and objects. Functions, `onClick`, `ref` and `dangerouslySetInnerHTML` are left out. The values still come from an AI, so check them as you would check a form. This matters most for addresses and for anything your component does by itself.
+### Formulas and calculations
+
+Both are off until you ask for them, and work in Markdown answers:
+
+```tsx
+<StreamingAnswer text={answer} streaming={busy} components={{ Badge }}
+  renderMath={({ tex, block }) => <Formula tex={tex} block={block} />} expressions />
+```
+
+- **`renderMath`** finds `$x^2$`, `$$…$$`, `\(…\)` and `\[…\]` and lets you draw them, for example with KaTeX or Temml. The library brings no TeX of its own. Prices such as $5 and $6 stay text. A formula that can't be drawn shows its source.
+- **`expressions`** works out `{…}`, such as `{(7_000_000).toLocaleString('en')}`, `{score > 0.9 ? … : …}` with a number in place of `score`, or `{[…].map(row => <Badge>{row.name}</Badge>)}`. It knows sums, comparisons, `Math`, the usual methods of texts, numbers and lists, and your components. What it can't work out stays text.
+
+**Nothing in an answer is ever run.** `expressions` only reads: it has no way to reach the page, and it stops when there is too much to do. Props can hold only plain data: texts, numbers, lists and objects. Functions, `onClick`, `ref` and `dangerouslySetInnerHTML` are left out. The values still come from an AI, so check them as you would check a form. This matters most for addresses and for anything your component does by itself.
 
 ## Put it into an assistant you already have
 
@@ -155,7 +167,7 @@ If your AI writes the whole answer in JSX, such as `<p>Hello <strong>you</strong
 }} />
 ```
 
-Plugins for `react-markdown` do not work here, for example for formulas. `components` get the usual props, but no `node`. Code gets this library's `CodeBlock`, unless you pass your own `pre` or `code`. Import `styles.css` too, and add `streaming` so that half-finished formatting looks right.
+Plugins for `react-markdown` do not work here. For formulas, there is `renderMath`. `components` get the usual props, but no `node`. Code gets this library's `CodeBlock`, unless you pass your own `pre` or `code`. Import `styles.css` too, and add `streaming` so that half-finished formatting looks right.
 
 These examples are checked against the types of assistant-ui 0.16.1, AI SDK 7.1.23 and react-markdown 10.1.0, not in a running app.
 
@@ -174,8 +186,8 @@ Fonts and text size come from your page. Import `styles.css` before your own sty
 - **Page rules (CSP).** The engine needs `'wasm-unsafe-eval'` in `script-src`. Without it, everything still works, but answers and code show as plain text.
 - **Safety.** HTML in an answer is shown as text. Pictures become links, so an answer can't load anything by itself. Only `https`, `http` and `mailto` links can be opened.
 - **Accessibility.** The aim is WCAG 2.2 AA. [ACCESSIBILITY.md](ACCESSIBILITY.md) says what is checked and what is not.
-- **Size.** 193 KB compressed. Most of it is the engine.
-- **Not in here.** Formulas, footnotes, links with their address at the end of the text (`[text][1]`), `www.` addresses without `https://`, headings underlined with `===`, and code marked only by four spaces. They stay readable as text. Also labels in other languages. The words on buttons can be changed only where there is a prop for it.
+- **Size.** 200 KB compressed. Most of it is the engine.
+- **Not in here.** Footnotes, links with their address at the end of the text (`[text][1]`), `www.` addresses without `https://`, headings underlined with `===`, and code marked only by four spaces. They stay readable as text. Also labels in other languages. The words on buttons can be changed only where there is a prop for it.
 - **Blood is not finished.** Version 0.0.28 is an early version. The built engine is in this folder, so you need Blood only to change it.
 
 ## How fast is it?

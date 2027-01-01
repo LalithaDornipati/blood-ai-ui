@@ -46,6 +46,22 @@ describe('views', () => {
   })
 })
 
+describe('views with formulas and calculations', () => {
+  const props = { expressions: true, renderMath: ({ tex }: { tex: string }) => <var>{tex}</var> }
+  it('names a step with all its words', () => {
+    show('1. Work out $x^2$ first\n2. Add **{1 + 2}** to it\n3. Write it down\n', props)
+    expect(screen.getAllByRole('checkbox').map(box => box.getAttribute('aria-label'))).toEqual(
+      ['1. Work out x^2 first', '2. Add 3 to it', '3. Write it down'])
+    expect(document.querySelector('.ai-checklist var')!.textContent).toBe('x^2')
+  })
+  it('keeps a table that holds one, and offers a chart for the next', () => {
+    show('| A | B |\n|---|---|\n| x | {1 + 1} |\n| y | 5 |\n| z | 7 |\n\n' + CITIES, props)
+    expect(screen.getAllByRole('table')).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Show as chart' })).toHaveLength(1)
+    expect(screen.getByRole('cell', { name: '2' })).toBeTruthy()
+  })
+})
+
 describe('chart', () => {
   it('shows bars with the numbers as they were written, and the table again', async () => {
     show(CITIES)

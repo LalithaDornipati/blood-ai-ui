@@ -14,12 +14,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `smart` chooses the view from the content: tables of numbers can be shown as a chart, steps can be ticked,
   and patches show before and after. It is on in `Assistant` and off in `StreamingAnswer`.
 - `BarChart` and `LineChart`. `readPatch` reads a patch for `CodeChanges`, which can now hide its line numbers.
+- `renderMath` draws formulas in `$…$`, `$$…$$`, `\(…\)` and `\[…\]` with a renderer of your choice.
+- `expressions` works out `{…}` in Markdown: sums, comparisons, `a ? b : c` and `map` over a list, also with your
+  components in it. It is read, never run. Both work in `StreamingAnswer`, `Markdown` and `Assistant`.
 - Tools on the live page, one of which asks first.
 
 ### Changed
 
 - `ErrorNotice` says that the connection or the AI service dropped out, because it can be either.
-- The package grew from 171 KB to 193 KB, compressed.
+- The package grew from 171 KB to 200 KB, compressed.
+
+### Fixed
+
+- The items of a list are close together again. They had the space of paragraphs.
+- An answer that begins with a heading has no gap above it.
 
 ## [0.1.1] - 2026-12-31
 

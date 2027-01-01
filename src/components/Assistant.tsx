@@ -8,7 +8,7 @@ import { classes } from './shared.tsx'
 import { Sources } from './Sources.tsx'
 import { StreamingAnswer, type StreamingAnswerProps } from './StreamingAnswer.tsx'
 
-export interface AssistantProps extends Pick<StreamingAnswerProps, 'format' | 'components' | 'renderCode' | 'topHeading' | 'smart'> {
+export interface AssistantProps extends Pick<StreamingAnswerProps, 'format' | 'components' | 'renderCode' | 'renderMath' | 'expressions' | 'topHeading' | 'smart'> {
   /** From `useChat` or `readAnswer`. */
   answer: Answer
   /** What a tool does, in plain words: `Read export.ts`. Without it, its name is made readable. */
@@ -71,7 +71,7 @@ const ENDS = {
 
 /** One answer with everything that belongs to it: thinking, tools, questions, text, sources and errors. */
 export function Assistant({
-  answer, format, components, renderCode, topHeading, smart = true, toolTitle, approval, onDecide, onRetry, onRate, className,
+  answer, format, components, renderCode, renderMath, expressions = false, topHeading, smart = true, toolTitle, approval, onDecide, onRetry, onRate, className,
 }: AssistantProps) {
   const [decided, setDecided] = useState<Record<string, boolean>>({})
   const { parts, sources, state, end, problem } = answer
@@ -86,8 +86,9 @@ export function Assistant({
       case 'text':
         return (
           <StreamingAnswer
-            key={key} text={group.text} streaming={live && group === last} smart={smart} sources={sources}
-            {...(format && { format })} {...(components && { components })} {...(renderCode && { renderCode })} {...(topHeading && { topHeading })}
+            key={key} text={group.text} streaming={live && group === last} smart={smart} expressions={expressions} sources={sources}
+            {...(format && { format })} {...(components && { components })} {...(renderCode && { renderCode })} {...(renderMath && { renderMath })}
+            {...(topHeading && { topHeading })}
           />
         )
       case 'tools':

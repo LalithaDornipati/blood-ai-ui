@@ -3,7 +3,7 @@ export { type Ask, type Chat, type Turn, useChat } from './stream/useChat.ts'
 export { type Answer, type AnswerPart, type Problem, readAnswer, type ToolPart } from './stream/answer.ts'
 export type { AnswerSource } from './stream/frames.ts'
 export { PromptBox, type Message, type PromptBoxProps } from './components/PromptBox.tsx'
-export { Markdown, StreamingAnswer, type Components, type MarkdownProps, type StreamingAnswerProps } from './components/StreamingAnswer.tsx'
+export { Markdown, StreamingAnswer, type Components, type Formula, type MarkdownProps, type StreamingAnswerProps } from './components/StreamingAnswer.tsx'
 export {
   ErrorNotice, Thinking, ToolCall, ToolGroup, type ErrorNoticeProps, type ThinkingProps, type ToolCallProps, type ToolGroupProps,
 } from './components/Activity.tsx'

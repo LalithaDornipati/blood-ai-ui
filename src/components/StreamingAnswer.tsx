@@ -1,7 +1,8 @@
 import {
-  Component, Fragment, type ComponentType, type ReactNode, createElement, memo, useEffect, useRef, useState,
+  Component, Fragment, type ComponentType, type ReactNode, createElement, memo, useEffect, useLayoutEffect, useRef, useState,
 } from 'react'
 import { JsxStream, MarkdownStream } from '../engine/engine.ts'
+import { Extras, PIECE, type Piece } from '../engine/extras.ts'
 import { type Block, type Node, wordsOf } from '../engine/ops.ts'
 import { CodeBlock } from './Code.tsx'
 import { classes, Hidden, useEngine } from './shared.tsx'
@@ -11,22 +12,25 @@ import { Checklist, PatchView, TableView } from './Views.tsx'
 /** Remembers what was read, so that new text costs only its own length. */
 class Reader {
   #stream: MarkdownStream | JsxStream | undefined
+  #extras: Extras | undefined
   #kind = ''
   #text = ''
   #done = false
   #blocks: Block[] = []
 
   /** Returns the same blocks for the same text, however often React asks. */
-  read(text: string, done: boolean, format: Format, components: string[]): Block[] | undefined {
-    const kind = `${format} ${components.join(' ')}`
+  read(text: string, done: boolean, format: Format, components: string[], math: boolean, expressions: boolean): Block[] | undefined {
+    const kind = `${format} ${math} ${expressions} ${components.join(' ')}`
     if (kind !== this.#kind) { this.close(); this.#kind = kind }
     if (this.#stream && text === this.#text && done === this.#done) return this.#blocks
     try {
       if (!this.#stream || this.#done || !text.startsWith(this.#text)) {
         this.close()
-        this.#stream = format === 'jsx' ? new JsxStream() : new MarkdownStream(components)
+        this.#extras = format === 'markdown' && (math || expressions) ? new Extras(components, math, expressions) : undefined
+        this.#stream = format === 'jsx' ? new JsxStream() : new MarkdownStream(this.#extras ? [...components, PIECE] : components)
       }
-      this.#blocks = this.#stream!.push(text.slice(this.#text.length), done)
+      const more = text.slice(this.#text.length)
+      this.#blocks = this.#stream!.push(this.#extras ? this.#extras.push(more, done) : more, done)
       this.#text = text
       this.#done = done
       return this.#blocks
@@ -36,14 +40,20 @@ class Reader {
     }
   }
 
+  /** The formulas and calculations that the blocks point to. The list only grows. */
+  get pieces(): Piece[] { return this.#extras?.pieces ?? NO_PIECES }
+
   close(): void {
     this.#stream?.close()
     this.#stream = undefined
+    this.#extras = undefined
     this.#text = ''
     this.#done = false
     this.#blocks = []
   }
 }
+
+const NO_PIECES: Piece[] = []
 
 type Format = 'markdown' | 'jsx'
 
@@ -57,6 +67,9 @@ const written = (text: string, format: Format): Format =>
  */
 // Each component has its own props, and nothing can check what an AI writes. So `any` is the truth here.
 export type Components = { [name: string]: ComponentType<any> | string }
+
+/** A formula in TeX. `block` is true if it stands on its own. */
+export interface Formula { tex: string; block: boolean }
 
 export interface StreamingAnswerProps {
   /** The whole text so far. */
@@ -76,24 +89,50 @@ export interface StreamingAnswerProps {
    * a patch. Fixed rules in the engine find them, so the AI needs to know nothing about it.
    */
   smart?: boolean | { chart?: boolean; steps?: boolean; changes?: boolean }
+  /** Draws formulas, such as `$x^2$` or `$$…$$`, for example with KaTeX. Without it, they stay text. Markdown only. */
+  renderMath?: (formula: Formula) => ReactNode
+  /**
+   * Works out `{…}` in the answer: sums, comparisons, `a ? b : c` and `map` over a list that stands there, also with
+   * your components in it. It is read, never run. What it can't work out stays text. Markdown only.
+   */
+  expressions?: boolean
   /** The level that `#` gets on your page, so that answers fit into its outline. */
   topHeading?: 1 | 2 | 3 | 4 | 5 | 6
   className?: string
 }
 
-type Context = Pick<StreamingAnswerProps, 'sources' | 'renderCode'> & { topHeading: number; components: Components; linked?: boolean }
+type Context = Pick<StreamingAnswerProps, 'sources' | 'renderCode' | 'renderMath'> & { topHeading: number; components: Components; pieces: Piece[]; linked?: boolean }
 
 const Missing = ({ name }: { name: string }) => <span className="ai-missing">“{name}” can’t be shown here.</span>
 
 /** An AI can pass props that a component does not expect. Then only that component is missing. */
-class Guard extends Component<{ node: Node; name: string; children: ReactNode }, { failed: boolean }> {
+class Guard extends Component<{ node: object; instead: ReactNode; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
-  override componentDidUpdate(before: { node: Node }) {
+  override componentDidUpdate(before: { node: object }) {
     if (this.state.failed && before.node !== this.props.node) this.setState({ failed: false })
   }
-  override render() { return this.state.failed ? <Missing name={this.props.name} /> : this.props.children }
+  override render() { return this.state.failed ? this.props.instead : this.props.children }
 }
+
+const Drawn = ({ formula, render }: { formula: Formula; render: NonNullable<StreamingAnswerProps['renderMath']> }) => render(formula)
+
+/** A formula that is too wide scrolls by itself, and only then the keyboard stops at it. */
+function Wide({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const [wide, setWide] = useState(false)
+  useLayoutEffect(() => {
+    const look = () => setWide(box.current!.scrollWidth > box.current!.clientWidth + 1)
+    look()
+    if (typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(look)
+    watch.observe(box.current!)
+    return () => watch.disconnect()
+  }, [])
+  return <span ref={box} className="ai-math" {...(wide && { tabIndex: 0, role: 'group', 'aria-label': 'Formula, scrolls sideways' })}>{children}</span>
+}
+
+const INLINE = new Set<Node['type']>(['text', 'strong', 'emphasis', 'struck', 'code', 'link', 'cite', 'break'])
 
 const SIMPLE = { paragraph: 'p', quote: 'blockquote', strong: 'strong', emphasis: 'em', struck: 'del' } as const
 
@@ -157,23 +196,40 @@ function draw(nodes: Node[], context: Context, settled: boolean): ReactNode[] {
       }
       case 'rule': return createElement(pick('hr'), { key })
       case 'break': return createElement(pick('br'), { key })
-      case 'component':
+      case 'component': {
+        const piece = node.name === PIECE ? context.pieces[Number(node.props.n)] : undefined
+        if (piece?.type === 'result') return <Fragment key={key}>{draw(piece.nodes, context, settled)}</Fragment>
+        if (piece) {
+          const formula = <Guard key={key} node={piece} instead={<code>{piece.tex}</code>}><Drawn formula={piece} render={context.renderMath!} /></Guard>
+          return piece.block ? <Wide key={key}>{formula}</Wide> : formula
+        }
         if (!Object.hasOwn(own, node.name)) return inside!.length > 0 ? <Fragment key={key}>{inside}</Fragment> : <Missing key={key} name={node.name} />
         return (
-          <Guard key={key} node={node} name={node.name}>
+          <Guard key={key} node={node} instead={<Missing name={node.name} />}>
             {createElement(own[node.name]!, node.props, ...(inside!.length > 0 ? [inside] : []))}
           </Guard>
         )
+      }
     }
   })
 }
 
 interface Smart { chart: boolean; steps: boolean; changes: boolean }
 
+/** The same nodes with the source of each formula and the result of each calculation as words. */
+const inWords = (nodes: Node[], pieces: Piece[]): Node[] => nodes.flatMap((node): Node[] => {
+  const piece = node.type === 'component' && node.name === PIECE ? pieces[Number(node.props.n)] : undefined
+  if (piece) return piece.type === 'math' ? [{ type: 'text', text: piece.tex }] : inWords(piece.nodes, pieces)
+  return 'children' in node ? [{ ...node, children: inWords(node.children, pieces) }] : [node]
+})
+
 /** A finished block is the same object every time, so React skips it. */
 const BlockView = memo(({ block, chart, steps, changes, ...context }: Context & Smart & { block: Block }) => {
   const { node, view } = block, own = context.components
-  const plain = () => draw([node], context, block.settled)
+  // A sum on a line of its own is a paragraph, like a word would be.
+  const piece = node.type === 'component' && node.name === PIECE ? context.pieces[Number(node.props.n)] : undefined
+  const alone = piece?.type === 'result' && piece.nodes.length > 0 && piece.nodes.every(n => INLINE.has(n.type))
+  const plain = () => draw([alone ? { type: 'paragraph', children: [node] } : node], context, block.settled)
   if (view?.type === 'chart' && chart && node.type === 'table') return <TableView node={node} view={view}>{plain()}</TableView>
   if (view?.type === 'changes' && changes && node.type === 'codeBlock' && !own.pre && !own.code && !context.renderCode) {
     return <PatchView code={node.code}>{plain()}</PatchView>
@@ -185,7 +241,7 @@ const BlockView = memo(({ block, chart, steps, changes, ...context }: Context & 
         first={node.type === 'numbers' ? node.first : undefined} done={items.map(item => item.task === 'done')}
         items={items.map(item => ({
           // Only the first line names the box. The rest can be long.
-          words: wordsOf(item.children[0]?.type === 'paragraph' ? [item.children[0]] : item.children).slice(0, 200),
+          words: wordsOf(inWords(item.children[0]?.type === 'paragraph' ? [item.children[0]] : item.children, context.pieces)).slice(0, 200),
           content: draw(item.children, context, true),
         }))}
       />
@@ -207,7 +263,8 @@ function useSame(components: Components): Components {
 
 /** An answer in Markdown or JSX that looks right while it is still arriving. */
 export function StreamingAnswer({
-  text, format = 'markdown', components: given = NONE, streaming = false, sources, renderCode, smart = false, topHeading = 3, className,
+  text, format = 'markdown', components: given = NONE, streaming = false, sources, renderCode, renderMath, expressions = false,
+  smart = false, topHeading = 3, className,
 }: StreamingAnswerProps) {
   const ready = useEngine()
   const [reader] = useState(() => new Reader())
@@ -218,14 +275,14 @@ export function StreamingAnswer({
   const uses = (view: keyof Smart) => (typeof smart === 'object' ? smart[view] !== false : smart)
   const components = useSame(given)
   const own = Object.keys(components).filter(name => /^[A-Z]/.test(name)).sort()
-  const blocks = ready ? reader.read(text, !streaming, written(text, format), own) : undefined
+  const blocks = ready ? reader.read(text, !streaming, written(text, format), own, !!renderMath, expressions) : undefined
   return (
     <div className={classes('ai-answer', className)} aria-busy={streaming}>
       {blocks
         ? blocks.map((block, i) => (
-          <BlockView
-            key={i} block={block} chart={uses('chart')} steps={uses('steps')} changes={uses('changes')} topHeading={topHeading} components={components} {...(sources && { sources })} {...(renderCode && { renderCode })}
-          />
+          <BlockView key={i} block={block} chart={uses('chart')} steps={uses('steps')} changes={uses('changes')}
+            topHeading={topHeading} components={components} pieces={reader.pieces}
+            {...(sources && { sources })} {...(renderCode && { renderCode })} {...(renderMath && { renderMath })} />
         ))
         : <p className="ai-plain">{text}</p>}
       <span role="status" className="ai-hidden">
