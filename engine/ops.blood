@@ -48,6 +48,15 @@ pub const PROP: u32 = 22
 pub const QUOTED: u32 = 23
 /// Only in JSX: `&amp;` and its like. Has no `CLOSE`.
 pub const ENTITY: u32 = 24
+/// In front of a finished block that can also be shown in another way. See `views.blood`.
+/// `value & 7` says how. Of a chart, 8 stands for a line instead of bars, then come 4 bits for the
+/// column of the labels, and the rest is the number of rows. Has no `CLOSE`.
+pub const VIEW: u32 = 25
+/// Behind the `VIEW` of a line: when each row was, in `value`. Has no `CLOSE`.
+pub const MOMENT: u32 = 26
+/// Behind the `VIEW` of a chart: the digits of one number, row by row. `value` is four times the
+/// column, plus 2 when a comma stands in front of the decimals, plus 1 below zero. Has no `CLOSE`.
+pub const NUMBER: u32 = 27
 
 @derive(Copy, Eq, Show)
 pub struct Op { kind: u32, value: u32, start: u32, end: u32 }

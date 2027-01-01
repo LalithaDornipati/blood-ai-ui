@@ -108,6 +108,8 @@ export interface CodeChangesProps {
   language?: string
   /** Unchanged lines to show around each change. */
   context?: number
+  /** The number of the first line, for a part of a file. `null` shows no numbers. */
+  firstLine?: number | null
   className?: string
 }
 
@@ -115,7 +117,7 @@ const SAID = { same: '', removed: 'Removed: ', added: 'Added: ' }
 const SIGN = { same: ' ', removed: '−', added: '+' }
 
 /** The changes to one file, line by line. */
-export function CodeChanges({ before, after, name, language, context = 3, className }: CodeChangesProps) {
+export function CodeChanges({ before, after, name, language, context = 3, firstLine = 1, className }: CodeChangesProps) {
   const ready = useEngine()
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set())
   const short = (language ?? name.split('.').pop() ?? '').toLowerCase()
@@ -163,7 +165,7 @@ export function CodeChanges({ before, after, name, language, context = 3, classN
     const { change, line } = rows[i]!
     out.push(
       <span key={i} className={`ai-line ai-${change.kind}`}>
-        <span className="ai-number" aria-hidden="true">{change.newNumber}</span>
+        <span className="ai-number" aria-hidden="true">{change.newNumber && firstLine !== null ? change.newNumber + firstLine - 1 : ''}</span>
         <span className="ai-sign" aria-hidden="true">{SIGN[change.kind]}</span>
         <Hidden>{SAID[change.kind]}</Hidden>
         <span className="ai-text"><Line line={line} />{'\n'}</span>

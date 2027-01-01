@@ -1,0 +1,27 @@
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.013842Z","message":{"role":"assistant","content":"1"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.057454Z","message":{"role":"assistant","content":"."},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.104634Z","message":{"role":"assistant","content":" Bo"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.160476Z","message":{"role":"assistant","content":"il"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.238572Z","message":{"role":"assistant","content":" water"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.395003Z","message":{"role":"assistant","content":".\n"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.532864Z","message":{"role":"assistant","content":"2"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.646091Z","message":{"role":"assistant","content":"."},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.764562Z","message":{"role":"assistant","content":" Add"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.878595Z","message":{"role":"assistant","content":" tea"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:42.99639Z","message":{"role":"assistant","content":" leaves"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:43.11515Z","message":{"role":"assistant","content":" to"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:43.2269Z","message":{"role":"assistant","content":" a"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:43.343757Z","message":{"role":"assistant","content":" pot"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:43.47986Z","message":{"role":"assistant","content":".\n"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:43.596764Z","message":{"role":"assistant","content":"3"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:43.698107Z","message":{"role":"assistant","content":"."},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:43.827829Z","message":{"role":"assistant","content":" Let"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:44.041502Z","message":{"role":"assistant","content":" steep"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:44.076888Z","message":{"role":"assistant","content":" for"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:44.192936Z","message":{"role":"assistant","content":" "},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:44.314752Z","message":{"role":"assistant","content":"3"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:44.477577Z","message":{"role":"assistant","content":"-"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:44.663789Z","message":{"role":"assistant","content":"5"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:44.795346Z","message":{"role":"assistant","content":" minutes"},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:44.905809Z","message":{"role":"assistant","content":"."},"done":false}
+{"model":"molmo3","created_at":"2026-12-31T16:41:45.099485Z","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","total_duration":3259148250,"load_duration":2005833,"prompt_eval_count":17,"prompt_eval_cached_count":0,"prompt_eval_duration":114523667,"eval_count":26,"eval_duration":3124923041}

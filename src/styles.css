@@ -103,6 +103,9 @@
   & [role="alert"] { color: var(--ai-red); }
 }
 
+/* One answer with everything that belongs to it */
+.ai-assistant { display: grid; gap: 0.8rem; & > * { min-width: 0; margin-block: 0; } }
+
 /* Answer */
 .ai-answer {
   /* Two rules, because a class in the list would make it stronger than the one for lists below. */
@@ -139,6 +142,63 @@
   &::before { content: ""; position: absolute; inset-inline-start: -1.35em; top: 0.35em; width: 0.9em; height: 0.9em; border: 1.5px solid var(--ai-edge); border-radius: 0.2em; }
   &.ai-done::before { background: var(--ai-accent-ink); border-color: var(--ai-accent-ink); }
   &.ai-done::after { content: ""; position: absolute; inset-inline-start: -1.07em; top: 0.42em; width: 0.32em; height: 0.6em; border: solid var(--ai-on-accent); border-width: 0 0.13em 0.13em 0; rotate: 42deg; }
+}
+
+/* Other views of a table, a list or a patch */
+.ai-view { margin-block-end: 0.9em; & > :first-child { margin-block-end: 0.2em; } & .ai-code + .ai-code { margin-block-start: 0.6em; } }
+.ai-answer .ai-view-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; margin: 0; }
+.ai-view-foot .ai-quiet { margin-inline-start: -0.5rem; color: var(--ai-soft); &:hover { color: var(--ai-ink); } }
+.ai-answer .ai-checklist {
+  display: grid; gap: 0.55em; margin-block-end: 0.4em; padding: 0; list-style: none;
+  & > li { display: flex; gap: 0.6em; margin: 0; padding: 0; }
+  & > li > div { flex: 1; min-width: 0; & > :last-child { margin-block-end: 0; } }
+  & input {
+    /* A larger target than the box itself. */
+    position: relative; flex: none; width: 1.1em; height: 1.1em; margin: 0.25em 0 0; font: inherit; accent-color: var(--ai-accent-ink); cursor: pointer;
+    &::after { content: ""; position: absolute; inset: -0.4em; }
+    &:focus-visible { outline: 2px solid var(--ai-accent-ink); outline-offset: 2px; }
+  }
+  & .ai-step { color: var(--ai-soft); font-variant-numeric: tabular-nums; }
+  & .ai-ticked > div { color: var(--ai-soft); }
+}
+.ai-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.4rem 2rem; }
+.ai-chart {
+  min-width: 0; margin: 0; font-size: 0.93em; font-variant-numeric: tabular-nums;
+  & figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-block-end: 0.5rem; font-weight: 600; }
+  & .ai-reading { color: var(--ai-soft); font-weight: 400; & strong { color: var(--ai-ink); } }
+}
+.ai-answer .ai-bars {
+  display: grid; grid-template-columns: fit-content(42%) 1fr; column-gap: 0.7rem; margin: 0; padding: 0; list-style: none;
+  & li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 1.75rem; margin: 0; padding: 0; line-height: 1.3; }
+  & .ai-bar-room { position: relative; height: 1rem; margin-inline: var(--before) var(--after); }
+  & .ai-bar-room > span { position: absolute; inset-block: 0; min-width: 1px; background: var(--ai-accent-ink); border-start-end-radius: 4px; border-end-end-radius: 4px; }
+  & .ai-bar-room > .ai-below { border-radius: 0; border-start-start-radius: 4px; border-end-start-radius: 4px; }
+  & .ai-bar-room > span > span { position: absolute; inset-inline-start: 100%; inset-block-start: 50%; translate: 0 -50%; padding-inline: 0.45em; white-space: nowrap; }
+  & .ai-bar-room > .ai-below > span { inset-inline: auto 100%; }
+}
+.ai-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.7rem; padding-block-start: 0.5rem; direction: ltr; }
+.ai-ticks {
+  position: relative; display: grid; color: var(--ai-soft); font-size: 0.9em;
+  /* The outer ones share one place, so the longest makes the width. The inner ones move up. */
+  & > span { position: relative; grid-area: 1 / 1; height: 0; align-self: end; text-align: end; }
+  & > span > span { display: block; line-height: 1; translate: 0 -50%; }
+}
+.ai-lines {
+  position: relative; height: 9rem; cursor: crosshair; touch-action: pan-y;
+  &:focus-visible { outline: 2px solid var(--ai-accent-ink); outline-offset: 6px; border-radius: 0.2rem; }
+  & > i { position: absolute; inset-inline: 0; border-block-end: 1px solid var(--ai-line); }
+  & > .ai-zero { border-color: var(--ai-edge); }
+  & > .ai-cross { inset: 0 auto; border: 0; border-inline-start: 1px solid var(--ai-edge); }
+  & svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  & polyline { stroke: var(--ai-accent-ink); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
+  & b { position: absolute; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--ai-accent-ink); box-shadow: 0 0 0 2px var(--ai-paper); }
+  & .ai-chosen { width: 10px; height: 10px; margin: -5px; }
+}
+.ai-moments {
+  position: relative; grid-column: 2; height: 1.6em; margin-block-start: 0.5rem; color: var(--ai-soft); font-size: 0.9em;
+  & span { position: absolute; translate: -50%; white-space: nowrap; }
+  & .ai-first { translate: 0; }
+  & .ai-last { translate: -100%; }
 }
 
 /* Sources */
@@ -327,5 +387,7 @@
 @media (forced-colors: active) {
   .ai-main, .ai-cite, .ai-button { border: 1px solid ButtonText; }
   .ai-only-icon[aria-pressed="true"] { border: 2px solid Highlight; }
+  .ai-bars .ai-bar-room > span, .ai-lines b { background: CanvasText; }
+  .ai-lines polyline { stroke: CanvasText; }
   .ai-working i, .ai-task.ai-done::before { background: CanvasText; }
 }

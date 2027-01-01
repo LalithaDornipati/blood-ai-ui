@@ -3,10 +3,11 @@ import {
 } from 'react'
 import { JsxStream, MarkdownStream } from '../engine/engine.ts'
 import { Extras, PIECE, type Piece } from '../engine/extras.ts'
-import type { Block, Node } from '../engine/ops.ts'
+import { type Block, type Node, wordsOf } from '../engine/ops.ts'
 import { CodeBlock } from './Code.tsx'
 import { classes, Hidden, useEngine } from './shared.tsx'
 import { Cite, safeUrl, type Source } from './Sources.tsx'
+import { Checklist, PatchView, TableView } from './Views.tsx'
 
 /** Remembers what was read, so that new text costs only its own length. */
 class Reader {
@@ -83,6 +84,11 @@ export interface StreamingAnswerProps {
   sources?: Source[]
   /** Draws code blocks in your own way. */
   renderCode?: (code: { code: string; language: string; streaming: boolean }) => ReactNode
+  /**
+   * Offers a chart for a table with numbers, boxes to tick for instructions, and before and after for
+   * a patch. Fixed rules in the engine find them, so the AI needs to know nothing about it.
+   */
+  smart?: boolean | { chart?: boolean; steps?: boolean; changes?: boolean }
   /** Draws formulas, such as `$x^2$` or `$$…$$`, for example with KaTeX. Without it, they stay text. Markdown only. */
   renderMath?: (formula: Formula) => ReactNode
   /**
@@ -208,14 +214,40 @@ function draw(nodes: Node[], context: Context, settled: boolean): ReactNode[] {
   })
 }
 
-/** A finished block is the same object every time, so React skips it. */
-const BlockView = memo(({ block, sources, renderCode, renderMath, topHeading, components, pieces }: Context & { block: Block }) => {
-  const node = block.node
-  // A sum on a line of its own is a paragraph, like a word would be.
+interface Smart { chart: boolean; steps: boolean; changes: boolean }
+
+/** The same nodes with the source of each formula and the result of each calculation as words. */
+const inWords = (nodes: Node[], pieces: Piece[]): Node[] => nodes.flatMap((node): Node[] => {
   const piece = node.type === 'component' && node.name === PIECE ? pieces[Number(node.props.n)] : undefined
+  if (piece) return piece.type === 'math' ? [{ type: 'text', text: piece.tex }] : inWords(piece.nodes, pieces)
+  return 'children' in node ? [{ ...node, children: inWords(node.children, pieces) }] : [node]
+})
+
+/** A finished block is the same object every time, so React skips it. */
+const BlockView = memo(({ block, chart, steps, changes, ...context }: Context & Smart & { block: Block }) => {
+  const { node, view } = block, own = context.components
+  // A sum on a line of its own is a paragraph, like a word would be.
+  const piece = node.type === 'component' && node.name === PIECE ? context.pieces[Number(node.props.n)] : undefined
   const alone = piece?.type === 'result' && piece.nodes.length > 0 && piece.nodes.every(n => INLINE.has(n.type))
-  return draw([alone ? { type: 'paragraph', children: [node] } : node],
-    { sources, renderCode, renderMath, topHeading, components, pieces } as Context, block.settled)
+  const plain = () => draw([alone ? { type: 'paragraph', children: [node] } : node], context, block.settled)
+  if (view?.type === 'chart' && chart && node.type === 'table') return <TableView node={node} view={view}>{plain()}</TableView>
+  if (view?.type === 'changes' && changes && node.type === 'codeBlock' && !own.pre && !own.code && !context.renderCode) {
+    return <PatchView code={node.code}>{plain()}</PatchView>
+  }
+  if (steps && (view?.type === 'steps' || view?.type === 'tasks') && (node.type === 'numbers' || node.type === 'bullets') && !own.li && !own.ol && !own.ul) {
+    const items = node.children.flatMap(item => (item.type === 'item' ? [item] : []))
+    return (
+      <Checklist
+        first={node.type === 'numbers' ? node.first : undefined} done={items.map(item => item.task === 'done')}
+        items={items.map(item => ({
+          // Only the first line names the box. The rest can be long.
+          words: wordsOf(inWords(item.children[0]?.type === 'paragraph' ? [item.children[0]] : item.children, context.pieces)).slice(0, 200),
+          content: draw(item.children, context, true),
+        }))}
+      />
+    )
+  }
+  return plain()
 })
 
 const NONE: Components = {}
@@ -232,7 +264,7 @@ function useSame(components: Components): Components {
 /** An answer in Markdown or JSX that looks right while it is still arriving. */
 export function StreamingAnswer({
   text, format = 'markdown', components: given = NONE, streaming = false, sources, renderCode, renderMath, expressions = false,
-  topHeading = 3, className,
+  smart = false, topHeading = 3, className,
 }: StreamingAnswerProps) {
   const ready = useEngine()
   const [reader] = useState(() => new Reader())
@@ -240,6 +272,7 @@ export function StreamingAnswer({
   const wasStreaming = useRef(false)
   useEffect(() => { if (streaming) wasStreaming.current = true }, [streaming])
 
+  const uses = (view: keyof Smart) => (typeof smart === 'object' ? smart[view] !== false : smart)
   const components = useSame(given)
   const own = Object.keys(components).filter(name => /^[A-Z]/.test(name)).sort()
   const blocks = ready ? reader.read(text, !streaming, written(text, format), own, !!renderMath, expressions) : undefined
@@ -247,7 +280,8 @@ export function StreamingAnswer({
     <div className={classes('ai-answer', className)} aria-busy={streaming}>
       {blocks
         ? blocks.map((block, i) => (
-          <BlockView key={i} block={block} topHeading={topHeading} components={components} pieces={reader.pieces}
+          <BlockView key={i} block={block} chart={uses('chart')} steps={uses('steps')} changes={uses('changes')}
+            topHeading={topHeading} components={components} pieces={reader.pieces}
             {...(sources && { sources })} {...(renderCode && { renderCode })} {...(renderMath && { renderMath })} />
         ))
         : <p className="ai-plain">{text}</p>}

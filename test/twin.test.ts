@@ -29,7 +29,9 @@ it('agrees with a second parser after every piece of 3,000 random texts', () => 
     for (const [i, piece] of pieces.entries()) {
       text += piece
       const done = i === pieces.length - 1
-      expect(blood.push(piece, done), `text ${seed}: ${JSON.stringify(text)}`).toEqual(twin.push(piece, done))
+      // Only the engine looks for other views.
+      const blocks = blood.push(piece, done).map(({ settled, node }) => ({ settled, node }))
+      expect(blocks, `text ${seed}: ${JSON.stringify(text)}`).toEqual(twin.push(piece, done))
     }
   }
 }, 60_000)

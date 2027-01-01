@@ -1,0 +1,134 @@
+data: {"type":"message_start","message":{"model":"claude-opus-5-6","id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":""}],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":807,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":8,"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null}}
+
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"1. Open **Termin"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"al** (press `"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Cmd + Space`"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":", type \"Terminal\","}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" press Enter)."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n\n2. Create the key, using"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" your own email as"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" a"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" label:\n   ```bash"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n   ssh-keyg"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"en -t ed25519 "}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"-C \"you@example.com"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\"\n   ```\n\n3."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" Press **"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Enter** to accept the"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" default location"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" (`~/.ssh"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"/id_ed25519`"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":").\n\n4. Type"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" a passphrase and"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" press Enter,"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" then repeat it. N"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"othing shows on screen while"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" you type."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n\n5. Save"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" the passphrase in your"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" Mac's keychain:"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n   ```bash\n   "}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ssh-add --apple-"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"use-keychain ~/"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":".ssh/id_"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ed25519\n   ```"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n\n6. Copy the **public"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"** key to your clip"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"board:\n   "}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"```bash\n   pb"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"copy < ~/"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":".ssh/id_"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ed25519.pub"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n   ```\n\n7."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" Paste it where it's"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" needed, such as Git"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hub under **Settings"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" → SSH and GP"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"G keys**, or a"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" server's `~/."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ssh/author"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ized_keys` file"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":".\n\n<Note title"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"=\"Don't overw"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"rite or share the w"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"rong key\">\nIf"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" step 3 asks"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" to **overwrite**"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" an existing key, answer"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" `n` unless you're"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" sure you no longer need"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" it. Only ever share"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" the file ending in `."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"pub`. The one without it"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" is your private key.\n</"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Note>"}}
+
+data: {"type":"content_block_stop","index":0}
+
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":807,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":414,"output_tokens_details":{"thinking_tokens":0},"iterations":[{"input_tokens":807,"output_tokens":414,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"type":"message","model":null}]}}
+
+data: {"type":"message_stop"}
+

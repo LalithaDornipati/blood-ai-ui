@@ -1,0 +1,601 @@
+/// Finds blocks that can also be shown in another way: numbers as a chart, steps with boxes to
+/// tick, a patch as before and after. Only fixed rules decide, so the same text always gives the
+/// same result, and nothing is shown that is not in the text.
+namespace engine
+
+// `VIEW.value & 7`
+pub const CHART: u32 = 1
+pub const STEPS: u32 = 2
+pub const TASKS: u32 = 3
+pub const CHANGES: u32 = 4
+
+const FEWEST_ROWS: u64 = 3
+const MOST_BARS: u64 = 30
+const MOST_ROWS: u64 = 200
+const MOST_COLUMNS: u64 = 16
+const MOST_CHARTS: u64 = 6
+const MOST_STEPS: u64 = 60
+/// A longer text is no label.
+const LONGEST_NAME: u64 = 80
+
+// How the separators of a number can be read.
+const DOT_SPLITS: u32 = 1
+const DOT_GROUPS: u32 = 2
+const DOT_EITHER: u32 = 4
+const COMMA_SPLITS: u32 = 8
+const COMMA_GROUPS: u32 = 16
+const COMMA_EITHER: u32 = 32
+
+/// The text of one cell. `single` says that it is one piece, without links or signs in between.
+@derive(Copy)
+struct Cell { from: u64, to: u64, single: bool }
+
+/// A table with the same number of cells in every row. The first row is the header.
+struct Grid { cells: Vec<Cell>, columns: u64, rows: u64 }
+
+/// `unit` is what stands in front of the digits and `after` what follows them, such as `€` and `%`.
+@derive(Copy)
+struct Number { negative: bool, digits: Line, unit: Line, after: Line, marks: u32 }
+
+/// A place in time. Only moments of the same `kind` can be compared.
+@derive(Copy)
+struct Moment { kind: u64, key: u64 }
+
+/// A word or a number in a label. `glue` is the sign in front of it.
+@derive(Copy)
+struct Piece { word: Line, digits: bool, number: u64, glue: u8 }
+
+fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+/// The place of a word in a list with spaces between the words, or nothing. Capital letters count
+/// as small ones. With `short`, the first letters are enough, but at least that many.
+fn place_in(t: [u8], word: Line, list: [u8], short: u64) -> Option<u64> {
+    let n = word.to - word.from
+    if n == 0 { return .None }
+    let at: u64 = 0
+    let place: u64 = 0
+    while at < list.len() {
+        let end = std.bytes.find_byte(list, at, list.len(), ' ')
+        if end - at == n || (short > 0 && n >= short && end - at > n) {
+            let k: u64 = 0
+            while k < n && lower(t[word.from + k]) == list[at + k] { k += 1 }
+            if k == n { return .Some(place) }
+        }
+        at = end + 1
+        place += 1
+    }
+    .None
+}
+
+fn equal(t: [u8], a: Line, b: Line) -> bool {
+    if a.to - a.from != b.to - b.from { return false }
+    for k in 0..a.to - a.from { if t[a.from + k] != t[b.from + k] { return false } }
+    true
+}
+
+/// The length of a sign that is written with several bytes, or 0.
+fn long_sign(t: [u8], at: u64, to: u64, sign: [u8]) -> u64 {
+    if at + sign.len() <= to && std.bytes.starts_with(t[at..to], sign) { sign.len() } else { 0 }
+}
+
+/// The length of a space at `at`, also of one that does not break a line.
+fn space_at(t: [u8], at: u64, to: u64) -> u64 {
+    if at >= to { return 0 }
+    if is_blank(t[at]) { return 1 }
+    let n = long_sign(t, at, to, b"\xC2\xA0")
+    if n > 0 { n } else { long_sign(t, at, to, b"\xE2\x80\xAF") }
+}
+
+fn after_space(t: [u8], from: u64, to: u64) -> u64 {
+    let i = from
+    loop {
+        let n = space_at(t, i, to)
+        if n == 0 { return i }
+        i += n
+    }
+}
+
+fn currency_at(t: [u8], at: u64, to: u64) -> u64 {
+    if at >= to { return 0 }
+    if t[at] == '$' { return 1 }
+    for sign in ["€", "£", "¥", "₹", "US$"] {
+        let n = long_sign(t, at, to, sign)
+        if n > 0 { return n }
+    }
+    let capitals: u64 = 0
+    while at + capitals < to && t[at + capitals] >= 'A' && t[at + capitals] <= 'Z' { capitals += 1 }
+    if capitals == 3 && space_at(t, at + 3, to) > 0 { 3 } else { 0 }
+}
+
+/// A sign in front of a number. Returns its length and whether it is a minus.
+@derive(Copy)
+struct Sign { length: u64, minus: bool }
+
+fn sign_at(t: [u8], at: u64, to: u64) -> Sign {
+    if at >= to { return Sign { length: 0, minus: false } }
+    if t[at] == '-' || t[at] == '+' { return Sign { length: 1, minus: t[at] == '-' } }
+    let n = std.num.max(long_sign(t, at, to, "−"), long_sign(t, at, to, "–"))
+    Sign { length: n, minus: n > 0 }
+}
+
+/// Reads a cell that holds one exact number and maybe a unit. `about 5`, `3-4` and `1.2.3` are none.
+fn read_number(t: [u8], cell: Cell) -> Option<Number> {
+    if !cell.single { return .None }
+    let to = cell.to
+    let sign = sign_at(t, cell.from, to)
+    let i = cell.from + sign.length
+    let unit = Line { from: i, to: i + currency_at(t, i, to) }
+    if unit.to > unit.from {
+        i = after_space(t, unit.to, to)
+        if sign.length == 0 {
+            sign = sign_at(t, i, to)
+            i += sign.length
+        }
+    }
+    if i >= to || !is_digit(t[i]) { return .None }
+
+    let from = i
+    let dots: u64 = 0
+    let commas: u64 = 0
+    let spaces: u64 = 0
+    let last: u8 = 0
+    // Digits since the last separator, and whether everything so far can be groups of three.
+    let run: u64 = 0
+    let first: u64 = 0
+    let threes = true
+    while i < to {
+        if is_digit(t[i]) { run += 1; i += 1; continue }
+        let mark = t[i]
+        let n: u64 = 1
+        if mark != '.' && mark != ',' && mark != '\'' {
+            n = space_at(t, i, to)
+            // A space only belongs to the number in front of exactly three digits.
+            if n == 0 || run_of_digits(t, i + n, to) != 3 { break }
+            mark = ' '
+        }
+        if i + n >= to || !is_digit(t[i + n]) { break }
+        if last == 0 { first = run } else if run != 3 { threes = false }
+        if mark == '.' { dots += 1 } else if mark == ',' { commas += 1 } else { spaces += 1 }
+        last = mark
+        run = 0
+        i += n
+    }
+    let digits = Line { from, to: i }
+    let groups = first >= 1 && first <= 3 && threes
+    let marks: u32 = 0
+    if dots > 0 && commas > 0 {
+        if !groups || (if last == '.' { dots } else { commas }) != 1 || (spaces > 0) { return .None }
+        marks = if last == '.' { DOT_SPLITS | COMMA_GROUPS } else { COMMA_SPLITS | DOT_GROUPS }
+    } else if dots + commas > 1 {
+        if !groups || run != 3 || spaces > 0 { return .None }
+        marks = if dots > 0 { DOT_GROUPS } else { COMMA_GROUPS }
+    } else if dots + commas == 1 {
+        if spaces > 0 && (!groups || last == ' ') { return .None }
+        let either = spaces == 0 && run == 3 && first <= 3 && t[from] != '0'
+        marks = if dots > 0 { if either { DOT_EITHER } else { DOT_SPLITS } } else if either { COMMA_EITHER } else { COMMA_SPLITS }
+    } else if spaces > 0 && (!groups || run != 3) { return .None }
+
+    let after = Line { from: after_space(t, i, to), to }
+    if after.to - after.from > 24 { return .None }
+    for k in after.from..after.to { if is_digit(t[k]) { return .None } }
+    // `5-` or `5/` is the start of something else.
+    if after.to > after.from && (t[after.from] == '-' || t[after.from] == '/' || t[after.from] == ':') { return .None }
+    .Some(Number { negative: sign.minus, digits, unit, after, marks })
+}
+
+fn run_of_digits(t: [u8], at: u64, to: u64) -> u64 {
+    let i = at
+    while i < to && is_digit(t[i]) { i += 1 }
+    i - at
+}
+
+/// `hour` and `hours` are the same unit.
+fn same_unit(t: [u8], a: Number, b: Number) -> bool {
+    if !equal(t, a.unit, b.unit) { return false }
+    equal(t, one_of(t, a.after), one_of(t, b.after))
+}
+
+fn one_of(t: [u8], word: Line) -> Line {
+    if word.to >= word.from + 3 && t[word.to - 1] == 's' { Line { from: word.from, to: word.to - 1 } } else { word }
+}
+
+/// The value of a plain whole number without a unit, or nothing.
+fn plain_value(t: [u8], n: Number) -> Option<u64> {
+    if n.negative || n.marks != 0 || n.unit.to > n.unit.from || n.after.to > n.after.from { return .None }
+    if n.digits.to - n.digits.from > 9 { return .None }
+    let value: u64 = 0
+    for k in n.digits.from..n.digits.to {
+        if !is_digit(t[k]) { return .None }
+        value = value * 10 + (t[k] - '0').to_u64()
+    }
+    .Some(value)
+}
+
+/// Reads the table whose op is at `at`. Rows of different lengths and very large tables give nothing.
+fn read_grid(t: [u8], ops: [Op], at: u64) -> Option<Grid> {
+    let grid = Grid { cells: [], columns: 0, rows: 0 }
+    let k = at + 1
+    while k < ops.len() && ops[k].kind == ROW {
+        if (ops[k].value == 1) != (grid.rows == 0) || grid.rows > MOST_ROWS + 1 { return .None }
+        k += 1
+        let width: u64 = 0
+        while k < ops.len() && ops[k].kind == CELL {
+            let cell = Cell { from: 0, to: 0, single: true }
+            let pieces: u64 = 0
+            let depth: u64 = 1
+            k += 1
+            while k < ops.len() && depth > 0 {
+                let op = ops[k]
+                k += 1
+                if op.kind == CLOSE { depth -= 1; continue }
+                if op.kind == CITE || op.kind == BREAK || op.kind == RULE { continue }
+                if op.kind == TEXT || op.kind == QUOTED || op.kind == ENTITY {
+                    let part = trimmed(t, op.start.to_u64(), op.end.to_u64())
+                    if part.from >= part.to { continue }
+                    if pieces == 0 { cell.from = part.from }
+                    cell.to = part.to
+                    pieces += 1
+                    if op.kind != TEXT { cell.single = false }
+                    continue
+                }
+                if op.kind == PROP || op.kind == COMPONENT || op.kind == TABLE { return .None }
+                if op.kind != STRONG && op.kind != EMPHASIS && op.kind != CODE { cell.single = false }
+                depth += 1
+            }
+            if pieces != 1 { cell.single = false }
+            grid.cells.push(cell)
+            width += 1
+        }
+        if grid.rows == 0 { grid.columns = width }
+        if width != grid.columns || width < 2 || width > MOST_COLUMNS { return .None }
+        k += 1
+        grid.rows += 1
+    }
+    if grid.rows == 0 { .None } else { .Some(move grid) }
+}
+
+/// Cuts a label such as `5. Jan 2024` into words and numbers, four at most.
+fn pieces_of(t: [u8], from: u64, to: u64) -> Option<Vec<Piece>> {
+    let found: Vec<Piece> = []
+    let i = from
+    let glue: u8 = 0
+    while i < to {
+        let start = i
+        if is_digit(t[i]) {
+            let number: u64 = 0
+            while i < to && is_digit(t[i]) && i < start + 9 { number = number * 10 + (t[i] - '0').to_u64(); i += 1 }
+            found.push(Piece { word: Line { from: start, to: i }, digits: true, number, glue })
+            glue = 0
+        } else if is_word(t[i]) {
+            while i < to && is_word(t[i]) && !is_digit(t[i]) { i += 1 }
+            found.push(Piece { word: Line { from: start, to: i }, digits: false, number: 0, glue })
+            glue = 0
+        } else {
+            // Of `, ` the first sign counts.
+            if glue == 0 { glue = t[i] }
+            i += 1
+        }
+        if found.len() > 4 { return .None }
+    }
+    .Some(move found)
+}
+
+/// Days since the year 0, so that the distance between two dates is right.
+fn day_number(year: u64, month: u64, day: u64) -> u64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let m = if month <= 2 { month + 9 } else { month - 3 }
+    y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day
+}
+
+fn is_year(p: Piece) -> bool { p.digits && p.word.to - p.word.from == 4 && p.number >= 1500 && p.number < 2200 }
+
+const YEAR: u64 = 1
+const QUARTER: u64 = 2
+const QUARTER_ONLY: u64 = 3
+const MONTH: u64 = 4
+const MONTH_ONLY: u64 = 5
+const DAY: u64 = 6
+const DAY_ONLY: u64 = 7
+const WEEKDAY: u64 = 8
+const CLOCK: u64 = 9
+/// `Week 3`. Each word is a kind of its own.
+const COUNTED: u64 = 10
+
+/// The month that a word names, 1 to 12.
+fn month_of(t: [u8], p: Piece) -> u64 {
+    if p.digits { return 0 }
+    if place_in(t, p.word, b"january february march april may june july august september october november december", 3) is .Some(n) { return n + 1 }
+    if place_in(t, p.word, "januar februar märz april mai juni juli august september oktober november dezember", 3) is .Some(n) { return n + 1 }
+    0
+}
+
+/// Reads a label as a place in time, in English or German.
+fn read_moment(t: [u8], cell: Cell) -> Option<Moment> {
+    if !cell.single { return .None }
+    let .Some(p) = pieces_of(t, cell.from, cell.to) else { return .None }
+    let n = p.len()
+    if n == 0 { return .None }
+    let last = p[n - 1]
+    if n == 1 {
+        if is_year(last) { return .Some(Moment { kind: YEAR, key: last.number }) }
+        let month = month_of(t, last)
+        if month > 0 { return .Some(Moment { kind: MONTH_ONLY, key: month }) }
+        if place_in(t, last.word, b"monday tuesday wednesday thursday friday saturday sunday", 3) is .Some(k) { return .Some(Moment { kind: WEEKDAY, key: k + 1 }) }
+        if place_in(t, last.word, b"montag dienstag mittwoch donnerstag freitag samstag sonntag", 2) is .Some(k) { return .Some(Moment { kind: WEEKDAY, key: k + 1 }) }
+        return .None
+    }
+    // `Q1`, `Q1 2024`, `2024 Q1`
+    let quarter: u64 = 0
+    let other: u64 = n
+    for k in 0..n - 1 {
+        if !p[k].digits && p[k + 1].digits && p[k + 1].glue == 0 && place_in(t, p[k].word, b"q", 0).is_some()
+            && p[k + 1].number >= 1 && p[k + 1].number <= 4 { quarter = p[k + 1].number; other = if k == 0 { 2 } else { 0 } }
+    }
+    if quarter > 0 {
+        if n == 2 { return .Some(Moment { kind: QUARTER_ONLY, key: quarter }) }
+        return if n == 3 && is_year(p[other]) { .Some(Moment { kind: QUARTER, key: p[other].number * 4 + quarter }) } else { .None }
+    }
+    if n == 2 {
+        let a = p[0]
+        if place_in(t, a.word, b"fy", 0).is_some() && is_year(last) { return .Some(Moment { kind: YEAR, key: last.number }) }
+        if place_in(t, a.word, b"week day month year hour minute sprint round version woche tag monat jahr stunde runde", 0) is .Some(k) {
+            return if last.digits { .Some(Moment { kind: COUNTED + k, key: last.number }) } else { .None }
+        }
+        if a.digits && last.digits {
+            if is_year(a) && last.glue == '-' && last.word.to - last.word.from == 2 && last.number >= 1 && last.number <= 12 {
+                return .Some(Moment { kind: MONTH, key: a.number * 12 + last.number })
+            }
+            if last.glue == ':' && last.word.to - last.word.from == 2 && a.number < 25 && last.number < 60 {
+                return .Some(Moment { kind: CLOCK, key: a.number * 60 + last.number })
+            }
+            return .None
+        }
+        let month = std.num.max(month_of(t, a), month_of(t, last))
+        if month == 0 { return .None }
+        let number = if a.digits { a } else { last }
+        if !number.digits { return .None }
+        if is_year(number) && !a.digits { return .Some(Moment { kind: MONTH, key: number.number * 12 + month }) }
+        return if number.number >= 1 && number.number <= 31 { .Some(Moment { kind: DAY_ONLY, key: day_number(2000, month, number.number) }) } else { .None }
+    }
+    if n != 3 || !last.digits { return .None }
+    let year = if is_year(last) { last.number } else if is_year(p[0]) { p[0].number } else { return .None }
+    let month: u64 = 0
+    let day: u64 = 0
+    if is_year(last) {
+        // `Jan 5, 2024`, `5 Jan 2024` and `05.01.2024`. In `01/05/2024` nobody knows which is the month.
+        if month_of(t, p[0]) > 0 { month = month_of(t, p[0]); day = p[1].number }
+        else if month_of(t, p[1]) > 0 { month = month_of(t, p[1]); day = p[0].number }
+        else if p[1].glue == '.' && last.glue == '.' { month = p[1].number; day = p[0].number }
+    } else if p[1].glue == '-' && last.glue == '-' { month = p[1].number; day = last.number }
+    if month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    .Some(Moment { kind: DAY, key: day_number(year, month, day) })
+}
+
+/// The moments in one column, if all of them go in one direction.
+fn read_moments(t: [u8], grid: Grid, column: u64, rows: u64) -> Option<Vec<u32>> {
+    let keys: Vec<u32> = []
+    let counted = place_in(t, header(t, grid, column), b"year month week day hour minute quarter jahr monat woche tag stunde quartal", 0).is_some()
+    let kind: u64 = 0
+    for r in 1..rows + 1 {
+        let cell = grid.cells[r * grid.columns + column]
+        let moment = Moment { kind: 0, key: 0 }
+        if read_moment(t, cell) is .Some(m) { moment = m } else {
+            // `3` below the word `Week`.
+            if !counted { return .None }
+            let .Some(number) = read_number(t, cell) else { return .None }
+            let .Some(value) = plain_value(t, number) else { return .None }
+            moment.key = value
+        }
+        if r == 1 { kind = moment.kind } else if moment.kind != kind { return .None }
+        keys.push(moment.key.to_u32())
+    }
+    // Some weeks start on Sunday.
+    if kind == WEEKDAY && keys[0] == 7 { keys[0] = 0 }
+    let up = keys[1] > keys[0]
+    for r in 1..keys.len() { if keys[r] == keys[r - 1] || (keys[r] > keys[r - 1]) != up { return .None } }
+    .Some(move keys)
+}
+
+/// The name of a column without signs around it.
+fn header(t: [u8], grid: Grid, column: u64) -> Line {
+    let cell = grid.cells[column]
+    let to = cell.to
+    while to > cell.from && (t[to - 1] == '.' || t[to - 1] == ':') { to -= 1 }
+    Line { from: cell.from, to }
+}
+
+/// What a column of numbers is.
+@derive(Copy)
+struct Column { numbers: bool, counts: bool, years: bool, varies: bool, marks: u32, all_either: bool }
+
+fn read_column(t: [u8], grid: Grid, column: u64, rows: u64, mut found: Vec<Number>) -> Column {
+    found.clear()
+    let c = Column { numbers: false, counts: true, years: true, varies: false, marks: 0, all_either: true }
+    for r in 1..rows + 1 {
+        let cell = grid.cells[r * grid.columns + column]
+        let .Some(n) = read_number(t, cell) else { return c }
+        if r > 1 {
+            if !same_unit(t, found[0], n) { return c }
+            if !equal(t, found[0].digits, n.digits) || found[0].negative != n.negative { c.varies = true }
+        }
+        c.marks = c.marks | n.marks
+        if n.marks & DOT_EITHER == 0 { c.all_either = false }
+        if plain_value(t, n) is .Some(value) {
+            if value != r { c.counts = false }
+            if value < 1900 || value > 2100 { c.years = false }
+        } else { c.counts = false; c.years = false }
+        found.push(n)
+    }
+    c.numbers = true
+    c
+}
+
+fn has(marks: u32, one: u32) -> bool { marks & one != 0 }
+
+/// Puts the chart of a table into `out`, or nothing if the table is no picture.
+fn chart(t: [u8], ops: [Op], at: u64, mut out: Vec<Op>) {
+    let .Some(grid) = read_grid(t, ops, at) else { return }
+    let rows = grid.rows - 1
+    if rows < FEWEST_ROWS { return }
+    let columns = grid.columns
+
+    // The labels stand in the first column, or in the second one behind a rank.
+    let numbers: Vec<Number> = []
+    let labels: u64 = 0
+    let first = read_column(t, grid, 0, rows, mut numbers)
+    if first.numbers && first.counts && columns > 2 && !read_column(t, grid, 1, rows, mut numbers).numbers { labels = 1 }
+
+    // A total is no bar next to its own parts.
+    let last = grid.cells[rows * columns + labels]
+    if pieces_of(t, last.from, std.num.min(last.to, last.from + LONGEST_NAME)) is .Some(words) {
+        for w in words {
+            if place_in(t, w.word, b"total totals sum overall average avg mean median gesamt gesamtsumme summe insgesamt durchschnitt mittelwert", 0).is_some() { rows -= 1; break }
+        }
+    }
+    if rows < FEWEST_ROWS { return }
+    let line = false
+    let moments: Vec<u32> = []
+    if read_moments(t, grid, labels, rows) is .Some(keys) { line = true; moments = move keys }
+    if !line && rows > MOST_BARS { return }
+    for r in 0..rows + 1 {
+        let a = grid.cells[r * columns + labels]
+        if a.from >= a.to || a.to - a.from > LONGEST_NAME { return }
+        // Two bars with one name would be a riddle.
+        for q in 1..r {
+            let b = grid.cells[q * columns + labels]
+            if !line && equal(t, Line { from: a.from, to: a.to }, Line { from: b.from, to: b.to }) { return }
+        }
+    }
+
+    // `1.234` can be more than a thousand or a bit more than one. The whole table has to agree.
+    let picked: Vec<u64> = []
+    let marks: u32 = 0
+    for c in labels + 1..columns {
+        let column = read_column(t, grid, c, rows, mut numbers)
+        if !column.numbers || !column.varies || column.counts || column.years { continue }
+        let name = header(t, grid, c)
+        if name.from >= name.to || place_in(t, name, b"id # no nr rank rang platz", 0).is_some() { continue }
+        picked.push(c)
+        marks = marks | column.marks
+    }
+    if picked.is_empty() || picked.len() > MOST_CHARTS { return }
+    let dot = has(marks, DOT_SPLITS) || has(marks, COMMA_GROUPS)
+    let comma = has(marks, COMMA_SPLITS) || has(marks, DOT_GROUPS)
+    if dot && comma { return }
+    if !dot && !comma && has(marks, DOT_EITHER) {
+        if has(marks, COMMA_EITHER) { return }
+        for c in picked {
+            let column = read_column(t, grid, c, rows, mut numbers)
+            if has(column.marks, DOT_EITHER) && !column.all_either { return }
+        }
+    }
+
+    out.push(Op { kind: VIEW, value: CHART + (if line { 8 } else { 0 }) + (labels * 16 + rows * 256).to_u32(), start: 0, end: 0 })
+    for key in moments { out.push(Op { kind: MOMENT, value: key, start: 0, end: 0 }) }
+    for c in picked {
+        let _ = read_column(t, grid, c, rows, mut numbers)
+        for n in numbers {
+            let value = c.to_u32() * 4 + (if comma { 2 } else { 0 }) + (if n.negative { 1 } else { 0 })
+            out.push(Op { kind: NUMBER, value, start: n.digits.from.to_u32(), end: n.digits.to.to_u32() })
+        }
+    }
+}
+
+/// Words that a step begins with, in English and German.
+const VERBS: str = "open close click tap press run start stop restart install uninstall add create make go select choose pick enter type write copy paste cut save download upload check verify confirm set configure use turn switch remove delete move place put bring heat preheat boil bake cook mix stir pour chop slice peel wash clean dry fill fold let wait connect disconnect plug unplug sign log visit find search look read review test build deploy push pull clone commit merge update upgrade import export replace rename edit change call send submit scroll drag drop drain serve season sprinkle whisk knead roll cover spread combine crack melt measure attach detach insert tighten loosen screw unscrew align assemble apply repeat finish define plan decide list gather collect prepare schedule book ask tell give get take keep try enable disable allow navigate launch register activate öffne öffnen schließe schließen klicke klicken tippe tippen drücke drücken starte starten stoppe installiere installieren füge erstelle erstellen gehe geh wähle wählen gib kopiere kopieren speichere speichern lade prüfe prüfen setze stelle nutze verwende entferne entfernen lösche verschiebe lege erhitze koche backe mische mischen rühre gieße schneide schäle wasche warte verbinde verbinden melde suche lies teste baue aktualisiere ersetze ändere sende mache nimm"
+
+/// Words that may stand in front of the verb.
+const OPENERS: [u8] = "step schritt first firstly second secondly third then next now finally lastly afterwards please carefully optionally optional zuerst zunächst dann danach nun jetzt anschließend abschließend bitte optional"
+
+/// Whether a text tells the reader to do something.
+fn is_instruction(t: [u8], from: u64, to: u64) -> bool {
+    let i = from
+    for _ in 0..4 {
+        while i < to && !is_word(t[i]) { i += 1 }
+        let start = i
+        while i < to && is_word(t[i]) { i += 1 }
+        let word = Line { from: start, to: i }
+        if i == start { return false }
+        if is_digit(t[start]) || place_in(t, word, OPENERS, 0).is_some() { continue }
+        return place_in(t, word, VERBS, 0).is_some()
+    }
+    false
+}
+
+/// `STEPS` for a list of instructions, `TASKS` for a list with boxes, or 0.
+fn list_view(t: [u8], ops: [Op], at: u64) -> u32 {
+    let items: u64 = 0
+    let tasks: u64 = 0
+    let instructions: u64 = 0
+    let depth: u64 = 0
+    let fresh = false
+    let k = at + 1
+    while k < ops.len() {
+        let op = ops[k]
+        k += 1
+        if op.kind == CLOSE { if depth == 0 { break }; depth -= 1; continue }
+        if op.kind == TEXT || op.kind == QUOTED {
+            let part = trimmed(t, op.start.to_u64(), op.end.to_u64())
+            if fresh && part.to > part.from {
+                fresh = false
+                if is_instruction(t, part.from, part.to) { instructions += 1 }
+            }
+            continue
+        }
+        if op.kind == CITE || op.kind == BREAK || op.kind == RULE || op.kind == ENTITY { continue }
+        if depth == 0 && op.kind == ITEM {
+            items += 1
+            fresh = true
+            if op.value > 0 { tasks += 1 }
+        }
+        depth += 1
+    }
+    if items == 0 || items > MOST_STEPS { return 0 }
+    if tasks == items { return TASKS }
+    if tasks == 0 && ops[at].kind == NUMBERS && items >= FEWEST_ROWS && instructions * 10 >= items * 6 { STEPS } else { 0 }
+}
+
+/// Whether a code block holds a patch.
+fn is_patch(t: [u8], ops: [Op], at: u64) -> bool {
+    let name = Line { from: ops[at].start.to_u64(), to: ops[at].end.to_u64() }
+    let word = Line { from: name.from, to: std.num.min(name.to, std.bytes.find_byte(t, name.from, name.to, ' ')) }
+    let called = place_in(t, word, b"diff patch udiff", 0).is_some()
+    if !called && word.to > word.from { return false }
+    let hunk = false
+    let changed = false
+    let k = at + 1
+    while k < ops.len() && ops[k].kind != CLOSE {
+        let i = ops[k].start.to_u64()
+        let to = ops[k].end.to_u64()
+        while i < to {
+            let end = std.bytes.find_byte(t, i, to, '\n')
+            if std.bytes.starts_with(t[i..end], b"@@ ") { hunk = true }
+            else if (t[i] == '+' || t[i] == '-') && !std.bytes.starts_with(t[i..end], b"+++") && !std.bytes.starts_with(t[i..end], b"---") { changed = true }
+            i = end + 1
+        }
+        k += 1
+    }
+    changed && (called || hunk)
+}
+
+/// Puts a `VIEW` into every finished block that can be shown in another way.
+pub fn Sink.choose(mut s: Sink, t: [u8], keep: u64) {
+    let any = for k in 1..s.ops.len() {
+        let kind = s.ops[k].kind
+        if s.ops[k - 1].kind == BLOCK && s.ops[k - 1].start.to_u64() < keep
+            && (kind == TABLE || kind == BULLETS || kind == NUMBERS || kind == CODE_BLOCK) { break true }
+    } else { false }
+    if !any { return }
+    let out: Vec<Op> = []
+    for k in 0..s.ops.len() {
+        if k > 0 && s.ops[k - 1].kind == BLOCK && s.ops[k - 1].start.to_u64() < keep {
+            let kind = s.ops[k].kind
+            if kind == TABLE { chart(t, s.ops, k, mut out) }
+            let view = if kind == BULLETS || kind == NUMBERS { list_view(t, s.ops, k) }
+                else if kind == CODE_BLOCK && is_patch(t, s.ops, k) { CHANGES } else { 0 }
+            if view > 0 { out.push(Op { kind: VIEW, value: view, start: 0, end: 0 }) }
+        }
+        out.push(s.ops[k])
+    }
+    s.ops = move out
+}

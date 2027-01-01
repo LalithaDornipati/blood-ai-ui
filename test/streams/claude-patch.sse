@@ -1,0 +1,88 @@
+data: {"type":"message_start","message":{"model":"claude-opus-5-6","id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":""}],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":823,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":2,"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null}}
+
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"The lo"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"op run"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"s one step too far: `list"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"["}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"list.length]` is `und"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"efined`, so a"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" numeric sum ends up"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" as `NaN`."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" Use `<` instead of `"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"<=`:\n\n```diff"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n--- a/src/s"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"um.js\n+++ b"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"/src/sum.js"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n@@ -1,"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"1 +1,1 @"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"@\n-for (let i ="}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" 0; i <= list."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"length; i++)\n+for"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" (let i = 0; i"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" < list.length; i++)"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n```\n\n<Note title=\""}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Adjust before applying\">"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\nI only saw this"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" one line, so the line"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" number in"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" the"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" `@@` header,"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" the ind"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"entation and an"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ything after the `"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":")`"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":", such as `"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"{`, are ass"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"umptions. If"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" `git apply`"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" rejects the patch"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":", make the one-character"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" change by hand."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n</Note>"}}
+
+data: {"type":"content_block_stop","index":0}
+
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":823,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":229,"output_tokens_details":{"thinking_tokens":0},"iterations":[{"input_tokens":823,"output_tokens":229,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"type":"message","model":null}]}}
+
+data: {"type":"message_stop"}
+

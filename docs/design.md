@@ -48,3 +48,7 @@ Calls to AI services, storing chats, voice, and publishing to npm.
 - **JSX.** Models write Markdown, so that stays the default. The engine also reads the page's own components inside
   Markdown (`components`) and whole answers in JSX (`format="jsx"`). Both are parsed in Blood and never run.
 - **Adapter.** `Markdown` takes the props of `react-markdown` and Streamdown, so that an existing assistant needs only another import.
+- **One connection.** `readAnswer` turns the streams of Claude, OpenAI, Ollama and the AI SDK into one plain object, and
+  `Assistant` draws it. The components still call no service: your server does, and keeps its key.
+- **View from the content.** Rules in Blood look at each finished block and choose a chart, a checklist or a comparison.
+  A wrong choice is worse than none, so an unclear table stays a table, and the original is always one click away.

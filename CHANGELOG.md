@@ -5,11 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 ### Added
 
+- `Assistant`, `useChat` and `readAnswer` read the streams of Claude, OpenAI, Ollama and the Vercel AI SDK, and
+  show thinking, tools, approvals, sources and errors with the matching component.
+- `smart` chooses the view from the content: tables of numbers can be shown as a chart, steps can be ticked,
+  and patches show before and after. It is on in `Assistant` and off in `StreamingAnswer`.
+- `BarChart` and `LineChart`. `readPatch` reads a patch for `CodeChanges`, which can now hide its line numbers.
 - `renderMath` draws formulas in `$…$`, `$$…$$`, `\(…\)` and `\[…\]` with a renderer of your choice.
 - `expressions` works out `{…}` in Markdown: sums, comparisons, `a ? b : c` and `map` over a list, also with your
-  components in it. It is read, never run.
+  components in it. It is read, never run. Both work in `StreamingAnswer`, `Markdown` and `Assistant`.
+- Tools on the live page, one of which asks first.
+
+### Changed
+
+- `ErrorNotice` says that the connection or the AI service dropped out, because it can be either.
+- The package grew from 171 KB to 200 KB, compressed.
 
 ### Fixed
 
@@ -41,6 +54,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A text engine written in Blood that reads only what is new, colours code and compares changes.
 - A scripted demo, a page to talk to a real AI, and timings against other libraries.
 
-[Unreleased]: https://github.com/LalithaDornipati/blood-ai-ui/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/LalithaDornipati/blood-ai-ui/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/LalithaDornipati/blood-ai-ui/compare/v0.1.0...v0.2.0
 [0.1.1]: https://github.com/LalithaDornipati/blood-ai-ui/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/LalithaDornipati/blood-ai-ui/releases/tag/v0.1.0

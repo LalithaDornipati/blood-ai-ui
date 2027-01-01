@@ -1,9 +1,10 @@
 namespace engine
 
 fn name_of(kind: u32) -> str {
-    let names: [str; 25] = [
+    let names: [str; 28] = [
         "", "", "", "p", "h", "code", "ul", "ol", "li", "quote", "table", "row", "cell", "hr",
         "b", "i", "s", "c", "a", "cite", "br", "", "", "", "",
+        "", "", "",
     ]
     names[kind.to_u64()].clone()
 }
@@ -24,6 +25,7 @@ fn drawn(d: Doc) -> str {
             for c in d.text[op.start.to_u64()..op.end.to_u64()] { out.push_byte(if c == '\n' { '/' } else { c }) }
             continue
         }
+        if op.kind == VIEW || op.kind == MOMENT || op.kind == NUMBER { continue }
         out.push_str(name_of(op.kind))
         if op.value > 0 && op.kind != LINK { out.push_u64(op.value.to_u64()) }
         if op.kind == RULE || op.kind == BREAK || op.kind == CITE { out.push_str(";"); continue }
@@ -348,4 +350,123 @@ test "line changes without a last line break" {
     assert changes("a", "a b").len() == 10
     assert changes("a\n", "a").len() == 10
     assert changes("", "a").len() == 5
+}
+
+/// Positions count the way JavaScript does. This is the way back.
+fn byte_of(t: [u8], unit: u32) -> u64 {
+    let at: u64 = 0
+    let seen: u64 = 0
+    while seen < unit.to_u64() || (at < t.len() && width(t[at]) == 0) { seen += width(t[at]); at += 1 }
+    at
+}
+
+/// The views of a text, such as `bars 0: 1 2 3` with the numbers of each column.
+fn seen(d: Doc) -> str {
+    let out = std.bytes.Bytes.new()
+    let column: u32 = 0
+    for op in d.sink.ops {
+        if op.kind == VIEW {
+            let how = op.value & 7
+            out.push_str(if how == STEPS { "steps" } else if how == TASKS { "tasks" } else if how == CHANGES { "changes" } else if op.value & 8 > 0 { "line" } else { "bars" })
+            if how == CHART { out.push_str("@"); out.push_u64((op.value >> 4 & 15).to_u64()); out.push_str("x"); out.push_u64((op.value >> 8).to_u64()) }
+            column = 99
+        }
+        if op.kind == MOMENT { out.push_str(" "); out.push_u64(op.value.to_u64()) }
+        if op.kind == NUMBER {
+            if op.value >> 2 != column { column = op.value >> 2; out.push_str(" |"); out.push_u64(column.to_u64()) }
+            out.push_str(if op.value & 1 > 0 { " -" } else { " " })
+            for c in d.text[byte_of(d.text, op.start)..byte_of(d.text, op.end)] {
+                if is_digit(c) { out.push_byte(c) } else if c == (if op.value & 2 > 0 { ',' } else { '.' }) { out.push_byte('.') }
+            }
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn chosen(text: str) -> str { let d = Doc.new(false, b""); d.push(text, true); seen(d) }
+
+/// A table with two columns. Rows are separated by `;`, and `=` stands between the cells.
+fn table_of(rows: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("| Name | Size |\n|---|---|\n| ")
+    for c in std.bytes.of_str(rows) { if c == ';' { out.push_str(" |\n| ") } else if c == '=' { out.push_str(" | ") } else { out.push_byte(c) } }
+    out.push_str(" |\n")
+    chosen(std.text.from_utf8_lossy(out.view_of()))
+}
+
+test "a chart for exact numbers" {
+    assert table_of("a=1;b=5;c=3") == "bars@0x3 |1 1 5 3"
+    assert table_of("a=**1.5 %**;b=`-2.25 %`;c=3 %") == "bars@0x3 |1 1.5 -2.25 3"
+    assert table_of("a=$1,200;b=$950;c=-$20") == "bars@0x3 |1 1200 950 -20"
+    assert table_of("a=1 hour;b=2 hours;c=3.5 hours") == "bars@0x3 |1 1 2 3.5"
+    assert table_of("a=1,5;b=2;c=3,25") == "bars@0x3 |1 1.5 2 3.25"
+    assert table_of("a=1.234,5;b=12;c=3") == "bars@0x3 |1 1234.5 12 3"
+    assert table_of("a=€ 12 000;b=€ 9 500;c=€ 300") == "bars@0x3 |1 12000 9500 300"
+    assert table_of("a=4 [1];b=6 [2];c=5") == "bars@0x3 |1 4 6 5"
+}
+
+test "no chart when the numbers are not exact or not alike" {
+    for rows in ["a=1;b=2", "a=1;b=;c=3", "a=about 1;b=2;c=3", "a=1-2;b=2-3;c=3-4", "a=1 ms;b=2 s;c=3 s", "a=1.2.3;b=1.2.4;c=2.0.0",
+        "a=1.234;b=950;c=2", "a=1.5;b=2,5;c=3", "a=2001;b=2014;c=2020", "a=5;b=5;c=5", "a=3;b=2;a=1", "a=5/10;b=7/10;c=8/10", "a=#1;b=#7;c=#3",
+        "a=12:30;b=13:45;c=14:00", "a=yes;b=no;c=yes", "a=1;b=2;c=3", "a=(5);b=(6);c=(8)", "=1;b=5;c=3"] {
+        assert "${rows}: ${table_of(rows)}" == "${rows}: "
+    }
+}
+
+test "a line for time" {
+    assert table_of("2021=1;2022=4;2024=2") == "line@0x3 2021 2022 2024 |1 1 4 2"
+    assert table_of("2024=1;2023=4;2022=2") == "line@0x3 2024 2023 2022 |1 1 4 2"
+    assert table_of("Jan=1;Feb=4;March=2") == "line@0x3 1 2 3 |1 1 4 2"
+    assert table_of("Januar 2024=1;März 2024=4;Mai 2024=2") == "line@0x3 24289 24291 24293 |1 1 4 2"
+    assert table_of("Q3 2024=1;Q4 2024=4;Q1 2025=2") == "line@0x3 8099 8100 8101 |1 1 4 2"
+    assert table_of("2024-02-28=1;2024-03-01=4;2024-03-02=2") == "line@0x3 739250 739252 739253 |1 1 4 2"
+    assert table_of("28.12.2023=1;1. Jan 2024=4;Jan 5, 2024=2") == "line@0x3 739188 739192 739196 |1 1 4 2"
+    assert table_of("Sun=1;Mon=4;Tue=2") == "line@0x3 0 1 2 |1 1 4 2"
+    assert table_of("Week 1=1;Week 2=4;Week 5=2") == "line@0x3 1 2 5 |1 1 4 2"
+    assert table_of("09:00=1;10:30=4;12:00=2") == "line@0x3 540 630 720 |1 1 4 2"
+    assert table_of("Jan=1;Mar=4;Feb=2") == "bars@0x3 |1 1 4 2"
+}
+
+test "columns that are no numbers to compare" {
+    assert chosen("| # | City | People | Founded |\n|---|---|---|---|\n| 1 | A | 5 | 1901 |\n| 2 | B | 3 | 1950 |\n| 3 | C | 4 | 1999 |") == "bars@1x3 |2 5 3 4"
+    assert chosen("| Week | People |\n|---|---|\n| 1 | 5 |\n| 2 | 3 |\n| 3 | 4 |") == "line@0x3 1 2 3 |1 5 3 4"
+    assert chosen("| City | A | B |\n|---|---|---|\n| x | 5 | 10 % |\n| y | 3 | 20 % |\n| z | 4 | 5 % |\n| **Total** | 12 | 35 % |") == "bars@0x3 |1 5 3 4 |2 10 20 5"
+}
+
+test "steps, tasks and patches" {
+    assert chosen("1. Open the app\n2. **Click** *Save*\n3. The file is there") == "steps"
+    assert chosen("1. Step 1: open it\n2. Then, wait\n3. Öffne es") == "steps"
+    assert chosen("1. Paris\n2. London\n3. Rome") == ""
+    assert chosen("1. Open it\n2. Close it") == ""
+    assert chosen("- Open it\n- Close it\n- Run it") == ""
+    assert chosen("- [ ] a\n- [x] b\n  - c") == "tasks"
+    assert chosen("- [ ] a\n- b") == ""
+    assert chosen("```diff\n-a\n+b\n```") == "changes"
+    assert chosen("```\n--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n```") == "changes"
+    assert chosen("```diff\n a\n```") == ""
+    assert chosen("```\n- a\n+ b\n```") == ""
+    assert chosen("```js\n-a\n+b\n```") == ""
+}
+
+test "views in JSX, and only for finished blocks" {
+    let table = "<table><tr><th>a</th><th>b</th></tr><tr><td>x</td><td>1</td></tr><tr><td>y</td><td> 5 </td></tr><tr><td>z</td><td>2</td></tr>"
+    let d = Doc.new(true, b"")
+    d.push(table, false)
+    assert seen(d) == ""
+    d.push("</table><p>a</p>", false)
+    assert seen(d) == "bars@0x3 |1 1 5 2"
+    d.push("<ol><li>Open it</li><li>Run it</li><li>Close it</li></ol>", true)
+    assert seen(d) == "steps"
+}
+
+test "large and hostile tables stay fast" {
+    for piece in ["| a | 1 |\n", "| 1.1.1.1.1 | 1 1 1 1 |\n", "|1|1|1|1|1|1|1|1|\n", "1. open\n", "- [ ] a\n"] {
+        let text = std.bytes.Bytes.new()
+        text.push_str(if piece.byte(0) == '|' { "| a | b |\n|---|---|\n" } else { "" })
+        while text.len() < 20_000 { text.push_str(piece) }
+        let d = Doc.new(false, b"")
+        d.push(text.view_of(), false)
+        d.push(b"", true)
+        assert d.sink.ops.len() > 0
+    }
 }

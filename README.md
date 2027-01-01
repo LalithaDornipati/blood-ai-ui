@@ -12,6 +12,7 @@ React components for AI apps. Most AI models write Markdown. This library turns 
 
 | Component | What it is for |
 |:--|:--|
+| `Assistant`, `useChat` | A whole answer from any of the big AI services: thinking, tools, questions, text, sources and errors. |
 | `StreamingAnswer`, `Markdown` | Markdown or JSX that looks right at every moment, not only at the end. |
 | `PromptBox` | Write a message, add files, stop the answer. The text comes back if sending fails. |
 | `UserMessage` | What the person wrote. It can be changed and asked again. |
@@ -23,6 +24,7 @@ React components for AI apps. Most AI models write Markdown. This library turns 
 | `Approval` | Asks before something happens that matters. Can offer “Always allow”. |
 | `Sources` | The numbered list under an answer. `[1]` in the text opens the source. |
 | `CodeBlock`, `CodeChanges` | Code with colours and a copy button, and changes line by line. |
+| `BarChart`, `LineChart` | Small charts with one colour, for the keyboard too. |
 | `ErrorNotice` | What went wrong and what to do next, with a countdown if needed. |
 
 `useFollow` keeps the newest text in view, or with `show: 'question'` the newest question at the top.
@@ -39,7 +41,7 @@ cd blood-ai-ui && npm install && npm run dev
 
 The chat in the demo is scripted. It needs no API key and sends nothing.
 
-**Talk to a real AI** at `/live.html` on the same address. Pick Claude, or a model that runs on your computer with [Ollama](https://ollama.com) (`molmo3`, set in `demo/ask.ts`). The page works only in `npm run dev` and only from your own computer. Claude needs a sign-in once, and every question costs a little:
+**Talk to a real AI** at `/live.html` on the same address. Pick Claude, which also gets tools for an invented café, or a model that runs on your computer with [Ollama](https://ollama.com) (`molmo3`, set in `demo/ask.ts`). The page works only in `npm run dev` and only from your own computer. Claude needs a sign-in once, and every question costs a little:
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
@@ -50,40 +52,80 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 The package is not on npm. Install it from the [newest release](https://github.com/LalithaDornipati/blood-ai-ui/releases/latest):
 
 ```bash
-npm install https://github.com/LalithaDornipati/blood-ai-ui/releases/download/v0.1.1/blood-ai-ui-0.1.1.tgz
+npm install https://github.com/LalithaDornipati/blood-ai-ui/releases/download/v0.2.0/blood-ai-ui-0.2.0.tgz
 ```
 
 [SECURITY.md](SECURITY.md) shows how to check that GitHub built this file from the code here.
 
 ```tsx
-import { useState } from 'react'
-import { PromptBox, StreamingAnswer, type Message } from 'blood-ai-ui'
+import { Assistant, PromptBox, useChat, UserMessage } from 'blood-ai-ui'
 import 'blood-ai-ui/styles.css'
 
 function Chat() {
-  const [answer, setAnswer] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function send({ text }: Message) {
-    setBusy(true)
-    try {
-      setAnswer('')
-      for await (const piece of askYourModel(text)) setAnswer(now => now + piece)
-    } finally { setBusy(false) }
-  }
+  const { turns, busy, send, stop } = useChat(({ text, signal }) =>
+    fetch('/api/chat', { method: 'POST', body: JSON.stringify({ text }), signal }))
 
   return (
     <>
-      <StreamingAnswer text={answer} streaming={busy} />
-      <PromptBox busy={busy} onSend={send} />
+      {turns.map(turn => (
+        <div key={turn.id}>
+          <UserMessage text={turn.question} />
+          <Assistant answer={turn.answer} />
+        </div>
+      ))}
+      <PromptBox busy={busy} onSend={message => { void send(message.text) }} onStop={stop} />
     </>
   )
 }
 ```
 
-`askYourModel` is yours: the components do not talk to any AI service. `demo/main.tsx` shows everything together.
+`/api/chat` is yours. It asks the AI and passes its stream on unchanged. Your key stays on your server. `demo/ask.ts` and `demo/live.tsx` show both sides, with tools.
 
 You need React 19. In Next.js, import the components in a file that starts with `'use client'`.
+
+## One connection for every AI
+
+You don't have to say which AI answers. Every event is recognised by its shape:
+
+| Service | What it reads | Tested with |
+|:--|:--|:--|
+| Claude | Messages API | Real answers, also with tools |
+| Ollama | `/api/chat` and `/api/generate` | Real answers, without tools |
+| OpenAI | Chat Completions and Responses API | Events written after its documentation, not the real service |
+| Vercel AI SDK | What `createUIMessageStreamResponse()` sends, and `fullStream` | The real package with a pretend model |
+
+Many other services speak the format of Chat Completions, so they should work, too. A text without any events also works.
+
+**Tools that need a yes.** `Assistant` shows everything the tool will get, asks, and calls `onDecide`. Your server decides what happens next, so check the decision there. `toolTitle` and `approval` put your own words on it.
+
+**Without React**, `readAnswer` gives the same answer as plain data. It never throws. What went wrong is in `answer.problem`:
+
+```ts
+for await (const answer of readAnswer(await fetch('/api/chat'))) console.log(answer.parts)
+```
+
+`problem.message` is what the service said. It can hold internal details, so `Assistant` does not show it.
+
+## The view fits the content
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/chart-dark.png">
+  <img src="docs/chart-light.png" alt="An answer about a café. Its table of months is shown as two line charts, one for revenue and one for guests, with a button that brings the table back." width="820">
+</picture>
+
+The AI writes ordinary Markdown and knows nothing about this. The engine looks at what arrived:
+
+| In the answer | What people get |
+|:--|:--|
+| A table with numbers | A button that shows it as a chart, and back. |
+| Three or more numbered steps | Boxes to tick. |
+| A patch | Before and after, with a button for the original text. |
+
+**Fixed rules choose the view, not a second AI.** So it is free, takes no extra time, and the same answer always looks the same. When a table is unclear, there is no chart: next to `950`, `1.234` can be more or less, depending on the language.
+
+`Assistant` does this by itself. Turn it off with `smart={false}`, or only a part of it with `smart={{ steps: false }}`. For `StreamingAnswer` it is off until you add `smart`.
+
+Ticks are kept only while the page is open. Steps are recognised in English and German.
 
 ## Your own components in an answer
 
@@ -144,8 +186,8 @@ Fonts and text size come from your page. Import `styles.css` before your own sty
 - **Page rules (CSP).** The engine needs `'wasm-unsafe-eval'` in `script-src`. Without it, everything still works, but answers and code show as plain text.
 - **Safety.** HTML in an answer is shown as text. Pictures become links, so an answer can't load anything by itself. Only `https`, `http` and `mailto` links can be opened.
 - **Accessibility.** The aim is WCAG 2.2 AA. [ACCESSIBILITY.md](ACCESSIBILITY.md) says what is checked and what is not.
-- **Size.** 177 KB compressed. Most of it is the engine.
-- **Not in here.** Formulas, footnotes, links with their address at the end of the text (`[text][1]`), `www.` addresses without `https://`, headings underlined with `===`, and code marked only by four spaces. They stay readable as text. Also labels in other languages. The words on buttons can be changed only where there is a prop for it.
+- **Size.** 200 KB compressed. Most of it is the engine.
+- **Not in here.** Footnotes, links with their address at the end of the text (`[text][1]`), `www.` addresses without `https://`, headings underlined with `===`, and code marked only by four spaces. They stay readable as text. Also labels in other languages. The words on buttons can be changed only where there is a prop for it.
 - **Blood is not finished.** Version 0.0.28 is an early version. The built engine is in this folder, so you need Blood only to change it.
 
 ## How fast is it?
@@ -154,9 +196,9 @@ Time to read and draw a whole answer that arrives in pieces of 16 letters:
 
 | Answer | blood-ai-ui | Streamdown | `react-markdown` |
 |--:|--:|--:|--:|
-| 2 KB | 5.5 ms | 62 ms | 180 ms |
-| 6 KB | 18 ms | 200 ms | 1,500 ms |
-| 12 KB | 51 ms | 470 ms | 6,000 ms |
+| 2 KB | 5.7 ms | 60 ms | 180 ms |
+| 6 KB | 21 ms | 200 ms | 1,500 ms |
+| 12 KB | 56 ms | 470 ms | 6,000 ms |
 
 Median of 3 or more runs on an Apple M3 with Node 26.8.2 and React in production mode. The page is jsdom, so painting on a screen is not included. Code colours are off everywhere. Run it yourself after `npm run build` with `npm run bench:render`.
 
@@ -165,14 +207,14 @@ Median of 3 or more runs on an Apple M3 with Node 26.8.2 and React in production
 | Answer | Blood | Same parser in TypeScript | `marked`, whole text each time |
 |--:|--:|--:|--:|
 | 2 KB | 1.3 ms | 1.5 ms | 34 ms |
-| 8 KB | 6.0 ms | 6.0 ms | 510 ms |
-| 20 KB | 20 ms | 16 ms | 3,200 ms |
+| 8 KB | 6.2 ms | 6.1 ms | 510 ms |
+| 20 KB | 20 ms | 16 ms | 3,100 ms |
 
 Run it yourself with `npm run bench`.
 
 ## Tested with real answers
 
-`test/answers/` holds answers from Claude Opus 5.6 and Molmo 3, in the pieces in which they came. The tests play them again and check two things: a streamed answer ends up the same as one that comes at once, and everyday Markdown gets the structure that `react-markdown` gives it. To record new ones, run `node bench/record.ts`. It asks both AIs and costs a few cents.
+`test/answers/` holds answers from Claude Opus 5.6 and Molmo 3, in the pieces in which they came. The tests play them again and check two things: a streamed answer ends up the same as one that comes at once, and everyday Markdown gets the structure that `react-markdown` gives it. `test/streams/` holds whole streams with their tools, and the tests check what people see at the end. To record new ones, run `node bench/record.ts`. It asks both AIs and costs a few cents.
 
 ## Change it
 
@@ -186,7 +228,7 @@ npm test
 
 One test feeds 3,000 random Markdown texts to the engine and to the TypeScript parser in `bench/`, and compares them after every piece. Another cuts 4,000 random texts with JSX into pieces and checks that the result is always the same.
 
-`npm run test:browser` plays the demo in a real browser and checks it with axe.
+`npm run test:browser` plays the demo and the recorded streams in a real browser and checks it with axe.
 
 After a change in `engine/`, run `npm run engine`. It needs Docker and the file `engine/Dockerfile` is made for computers with an ARM chip, such as newer Macs. Blood runs in a container without internet access.
 
